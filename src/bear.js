@@ -69,6 +69,31 @@ const SPECIES = {
     leg: [1, 2.45, 0.98], legR: 0.105,
     ear: 'pointed', tail: true, belly: true,
   },
+  // ---- legendary tier: bigger, bolder, and covered in extras ----
+  dragon: {
+    torso: [1.1, 1.15, 0.95], torsoR: 0.38,
+    head: [1.1, 0.95, 0.92], headR: 0.34,
+    muzzle: [1.5, 0.75, 0.85], muzzleR: 0.14, muzzleZ: 0.26,
+    arm: [1, 2.1, 0.95], armR: 0.13,
+    leg: [1, 2.2, 1.0], legR: 0.125,
+    ear: 'horn', tail: 'dragon', belly: true, spikes: true, wings: 'bat', halo: true, scale: 1.18,
+  },
+  unicorn: {
+    torso: [0.98, 1.1, 0.8], torsoR: 0.35,
+    head: [1.0, 0.92, 0.82], headR: 0.33,
+    muzzle: [1.45, 0.7, 0.62], muzzleR: 0.125, muzzleZ: 0.26,
+    arm: [1, 2.3, 0.95], armR: 0.125,
+    leg: [1, 2.55, 0.98], legR: 0.112,
+    ear: 'pointed', horn: true, mane: true, tail: 'rainbow', halo: true, scale: 1.18,
+  },
+  phoenix: {
+    torso: [0.95, 1.2, 0.8], torsoR: 0.34,
+    head: [0.95, 0.95, 0.85], headR: 0.31,
+    muzzle: [0.7, 0.6, 0.9], muzzleR: 0.09, muzzleZ: 0.27,
+    arm: [1, 2.1, 0.9], armR: 0.11,
+    leg: [1, 2.5, 0.95], legR: 0.1,
+    ear: 'crest', beak: true, tail: 'fan', wings: 'feather', halo: true, scale: 1.2,
+  },
   seal: {
     torso: [1.2, 1.35, 1.0], torsoR: 0.4,
     head: [1.05, 0.85, 0.88], headR: 0.29,
@@ -120,6 +145,36 @@ function buildEars(head, earShape, skin, marledYarn2, seedOffset) {
       stitch.rotation.x = 1.2;
       head.add(stitch);
     }
+  } else if (earShape === 'horn') {
+    // swept-back dragon horns in gold
+    const hornMat = new THREE.MeshStandardMaterial({ color: skin.spikeHex || '#ffc83d', roughness: 0.5, metalness: 0.2 });
+    const earGeo = lumpify(new THREE.ConeGeometry(0.075, 0.38, 10), 0.02, 14 + seedOffset);
+    for (const side of [-1, 1]) {
+      const ear = new THREE.Mesh(earGeo, hornMat);
+      ear.position.set(0.19 * side, 0.34, -0.08);
+      ear.rotation.x = -0.75;
+      ear.rotation.z = -0.28 * side;
+      ear.userData.baseZ = -0.28 * side;
+      ear.castShadow = true;
+      head.add(ear);
+      ears.push(ear);
+    }
+  } else if (earShape === 'crest') {
+    // a crown of flame feathers fanning back from the top of the head
+    const cols = ['#ff4d2b', '#ff8a1e', '#ffd34d', '#ff8a1e', '#ff4d2b'];
+    cols.forEach((c, i) => {
+      const f = new THREE.Mesh(
+        lumpify(new THREE.ConeGeometry(0.075, 0.42 - Math.abs(i - 2) * 0.07, 10), 0.015, 14 + i),
+        new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, emissive: c, emissiveIntensity: 0.25 })
+      );
+      const a = (i - 2) * 0.32;
+      f.position.set(a * 0.28, 0.33, -0.06);
+      f.rotation.z = -a * 0.9;
+      f.rotation.x = -0.55;
+      f.userData.baseZ = -a * 0.9;
+      head.add(f);
+      ears.push(f);
+    });
   } else if (earShape === 'tiny') {
     // barely-there seal ears, small round nubs close to the head
     const earGeo = lumpify(new THREE.SphereGeometry(0.06, 12, 10), 0.02, 14 + seedOffset);
@@ -222,6 +277,179 @@ function buildBow(head, skin) {
   head.add(bowGroup);
 }
 
+// wings share one pivot per side so they can flap about the shoulder;
+// the left wing is built mirrored so both flap "up" with the same angle
+function buildWings(bob, kind, skin, mats) {
+  const wings = [];
+  for (const side of [-1, 1]) {
+    const pivot = new THREE.Group();
+    pivot.position.set(0.14 * side, 1.08, -0.24);
+    pivot.userData.side = side;
+    const wingMat = new THREE.MeshStandardMaterial({
+      color: skin.wingHex || '#c92f1d', roughness: 0.8, side: THREE.DoubleSide,
+      emissive: kind === 'feather' ? (skin.wingHex || '#ff6a1e') : 0x000000, emissiveIntensity: 0.22,
+    });
+    if (kind === 'bat') {
+      // a scalloped bat-wing membrane held out on golden finger-bones
+      const sh = new THREE.Shape();
+      sh.moveTo(0, 0.05);
+      sh.lineTo(0.3, 0.46);
+      sh.lineTo(1.05, 0.66);
+      sh.quadraticCurveTo(0.95, 0.3, 0.9, 0.12);
+      sh.quadraticCurveTo(0.78, 0.2, 0.7, -0.06);
+      sh.quadraticCurveTo(0.56, 0.08, 0.46, -0.24);
+      sh.quadraticCurveTo(0.3, -0.06, 0.0, -0.22);
+      sh.closePath();
+      const geo = new THREE.ShapeGeometry(sh, 8);
+      geo.scale(side, 1, 1);
+      const membrane = new THREE.Mesh(geo, wingMat);
+      membrane.castShadow = true;
+      pivot.add(membrane);
+      const boneMat = new THREE.MeshStandardMaterial({ color: skin.spikeHex || '#ffc83d', roughness: 0.5 });
+      for (const [tx, ty] of [[1.05, 0.66], [0.9, 0.12], [0.62, -0.1]]) {
+        const len = Math.hypot(tx, ty);
+        const bone = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.03, len, 6), boneMat);
+        bone.position.set(side * tx / 2, ty / 2, 0.01);
+        bone.rotation.z = Math.atan2(ty, tx) - Math.PI / 2;
+        if (side < 0) bone.rotation.z = -(Math.atan2(ty, tx) - Math.PI / 2) ;
+        pivot.add(bone);
+      }
+    } else {
+      // feathers fanning out from the shoulder, gold to flame
+      const cols = ['#ffd34d', '#ffb21e', '#ff8a1e', '#ff6a1e', '#ff4d2b'];
+      cols.forEach((c, i) => {
+        const feather = new THREE.Mesh(
+          new THREE.SphereGeometry(0.5, 12, 8),
+          new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, emissive: c, emissiveIntensity: 0.28 })
+        );
+        feather.scale.set(1.0 - Math.abs(i - 2) * 0.1, 0.09, 0.05);
+        const ang = -0.32 + i * 0.26;   // from drooping out to sweeping up
+        feather.position.set(side * Math.cos(ang) * 0.46, Math.sin(ang) * 0.46, 0.0);
+        feather.rotation.z = side * ang;
+        feather.castShadow = true;
+        pivot.add(feather);
+      });
+    }
+    bob.add(pivot);
+    wings.push(pivot);
+  }
+  return wings;
+}
+
+function buildDragonExtras(bob, skin, marledYarn2) {
+  const goldMat = new THREE.MeshStandardMaterial({ color: skin.spikeHex || '#ffc83d', roughness: 0.5, metalness: 0.15 });
+  // a ridge of spikes down the back
+  [[1.12, 0.12], [0.98, 0.14], [0.84, 0.15], [0.7, 0.13], [0.57, 0.1]].forEach(([y, h], i) => {
+    const sp = new THREE.Mesh(new THREE.ConeGeometry(0.065, h * 1.4, 8), goldMat);
+    sp.position.set(0, y, -0.31 + i * 0.01);
+    sp.rotation.x = -1.2;
+    sp.castShadow = true;
+    bob.add(sp);
+  });
+  // a long tail of lumps, ending in a golden spade
+  const tail = new THREE.Group();
+  [[0.15, 0, 0], [0.13, -0.02, -0.17], [0.11, -0.06, -0.33], [0.09, -0.12, -0.48]].forEach(([r, y, z]) => {
+    const m = new THREE.Mesh(lumpify(new THREE.SphereGeometry(r, 12, 10), 0.025, 14), marledYarn2);
+    m.position.set(0, y, z);
+    m.castShadow = true;
+    tail.add(m);
+  });
+  const spade = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.26, 4), goldMat);
+  spade.rotation.x = -Math.PI / 2;
+  spade.position.set(0, -0.17, -0.67);
+  tail.add(spade);
+  tail.position.set(0, 0.62, -0.28);
+  tail.rotation.x = 0.35;
+  bob.add(tail);
+}
+
+function buildUnicornExtras(bob, head, skin) {
+  // a glowing, spiralled golden horn
+  const hornMat = new THREE.MeshStandardMaterial({
+    color: skin.hornHex || '#ffd84d', roughness: 0.35, metalness: 0.3, emissive: skin.hornHex || '#ffd84d', emissiveIntensity: 0.45,
+  });
+  const horn = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.46, 12), hornMat);
+  horn.position.set(0, 0.5, 0.15);
+  horn.rotation.x = 0.3;
+  horn.castShadow = true;
+  head.add(horn);
+  for (let i = 0; i < 4; i++) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.052 - i * 0.011, 0.012, 6, 14), hornMat);
+    ring.rotation.x = Math.PI / 2 + 0.3;
+    ring.position.set(0, 0.34 + i * 0.09, 0.15 + (0.34 + i * 0.09 - 0.5) * -0.3 * 0 + i * 0.012);
+    head.add(ring);
+  }
+  // a rainbow mane streaming over the head and down the back
+  const cols = skin.maneColors || ['#ff6b9d', '#ffb86b', '#ffe66b', '#7be0a0', '#6bc9ff', '#b28cff'];
+  cols.forEach((c, i) => {
+    const mat = new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 });
+    const t = i / (cols.length - 1);
+    const m = new THREE.Mesh(lumpify(new THREE.SphereGeometry(0.11 - t * 0.02, 12, 10), 0.03, 14), mat);
+    m.scale.set(0.85, 1, 1.2);
+    // starts above the horn base, flows down the back of the head and neck
+    m.position.set(0, 0.3 - t * 0.55, -0.12 - t * 0.2);
+    m.castShadow = true;
+    head.add(m);
+  });
+  cols.forEach((c, i) => {
+    const mat = new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 });
+    const m = new THREE.Mesh(lumpify(new THREE.SphereGeometry(0.095, 12, 10), 0.03, 14), mat);
+    m.scale.set(0.8, 1, 1.1);
+    m.position.set(0, 1.16 - i * 0.14, -0.3 - (i % 2) * 0.01);
+    m.castShadow = true;
+    bob.add(m);
+  });
+  // a rainbow tail
+  cols.forEach((c, i) => {
+    const mat = new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 });
+    const m = new THREE.Mesh(lumpify(new THREE.SphereGeometry(0.1, 12, 10), 0.03, 14), mat);
+    m.scale.set(0.75, 1.15, 0.9);
+    m.position.set(Math.sin(i * 0.8) * 0.06, 0.74 - i * 0.07, -0.3 - i * 0.07);
+    m.castShadow = true;
+    bob.add(m);
+  });
+}
+
+function buildPhoenixExtras(bob, head, skin) {
+  // a golden beak
+  const beakMat = new THREE.MeshStandardMaterial({ color: skin.beakHex || '#ff7a1a', roughness: 0.55 });
+  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.24, 10), beakMat);
+  beak.rotation.x = Math.PI / 2;
+  beak.position.set(0, -0.08, 0.34);
+  beak.castShadow = true;
+  head.add(beak);
+  // a great fan of tail feathers rising behind her
+  const cols = ['#ff4d2b', '#ff7a1a', '#ffb21e', '#ffd34d', '#ffb21e', '#ff7a1a', '#ff4d2b'];
+  cols.forEach((c, i) => {
+    const f = new THREE.Mesh(
+      new THREE.SphereGeometry(0.5, 12, 8),
+      new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, emissive: c, emissiveIntensity: 0.3 })
+    );
+    f.scale.set(0.09, 0.56 - Math.abs(i - 3) * 0.06, 0.04);
+    const a = (i - 3) * 0.3;
+    const pivot = new THREE.Group();
+    pivot.position.set(0, 0.66, -0.27);
+    pivot.rotation.z = -a;
+    pivot.rotation.x = -0.95;
+    f.position.y = 0.32;
+    pivot.add(f);
+    bob.add(pivot);
+  });
+}
+
+// a soft additive glow bubble round the whole character
+function buildHalo(skin) {
+  const halo = new THREE.Mesh(
+    new THREE.SphereGeometry(1.15, 20, 14),
+    new THREE.MeshBasicMaterial({
+      color: skin.glow || 0xffffff, transparent: true, opacity: 0.1,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    })
+  );
+  halo.position.y = 0.95;
+  return halo;
+}
+
 export function createBear(skin = DEFAULT_SKIN) {
   skin = { ...DEFAULT_SKIN, ...skin };
   const sp = SPECIES[skin.species] || SPECIES.bear;
@@ -246,7 +474,7 @@ export function createBear(skin = DEFAULT_SKIN) {
   bob.add(torso);
 
   if (sp.belly) buildBellyPatch(bob, whiteYarn);
-  if (sp.tail) buildTail(bob, marledYarn2, whiteYarn);
+  if (sp.tail === true) buildTail(bob, marledYarn2, whiteYarn);
   if (sp.dress) buildDress(bob, skin);
 
   // ---- head: wide, flat and white, the way it was knitted ----------
@@ -262,6 +490,10 @@ export function createBear(skin = DEFAULT_SKIN) {
 
   const ears = buildEars(head, sp.ear, skin, marledYarn2, seedOffset);
   if (sp.bow) buildBow(head, skin);
+  if (sp.tail === 'dragon') buildDragonExtras(bob, skin, marledYarn2);
+  if (sp.horn) buildUnicornExtras(bob, head, skin);
+  if (sp.beak) buildPhoenixExtras(bob, head, skin);
+  const wings = sp.wings ? buildWings(bob, sp.wings, skin) : null;
 
   // ---- face ---------------------------------------------------------
   // No eyes or nose: the toy's face is a plain lump of chenille,
@@ -311,8 +543,14 @@ export function createBear(skin = DEFAULT_SKIN) {
   armL.rotation.z = -0.85;
   armR.rotation.z = 0.85;
 
+  let halo = null;
+  if (sp.halo) { halo = buildHalo(skin); root.add(halo); }
+  if (sp.scale) root.scale.setScalar(sp.scale);
+
   root.userData = {
     bob, head, ears, torso, armL, armR, legL, legR,
+    wings, halo,
+    fx: skin.trail ? { trail: skin.trail } : null,
     walkPhase: 0,
   };
   return root;
@@ -378,6 +616,23 @@ export function animateBear(bear, dt, state) {
     const base = ear.userData.baseZ || 0;
     ear.rotation.z = base + Math.sin(time * flutterBoost + i * 2.1) * (hovering ? 0.22 : 0.12) * (grounded ? 0.4 + speed * 0.1 : 1);
   });
+
+  // legendary extras: wings flap (fast in the air, a lazy fan on the ground),
+  // and the halo breathes
+  if (d.wings) {
+    const flapSpeed = hovering ? 17 : !grounded ? 12 : 2.6;
+    const amp = hovering ? 0.8 : !grounded ? 0.6 : 0.09;
+    d.wings.forEach((w) => {
+      const side = w.userData.side;
+      w.rotation.z = side * (0.5 + Math.sin(time * flapSpeed) * amp);
+      w.rotation.y = side * (0.35 + Math.cos(time * flapSpeed) * amp * 0.25);
+    });
+  }
+  if (d.halo) {
+    const pulse = 1 + Math.sin(time * 2.4) * 0.05;
+    d.halo.scale.setScalar(pulse);
+    d.halo.material.opacity = 0.085 + Math.sin(time * 2.4) * 0.025;
+  }
 
   // idle gestures: only once truly still, pre-empted instantly by any input
   // (game.js zeroes idleTimer the moment the player moves or jumps)

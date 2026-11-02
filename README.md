@@ -18,16 +18,31 @@ quick zigzag of lantern buttons, platforms that sway toward and away from
 you instead of side to side, a chain of small bouncy pops, a gondola you
 ride across a gap, a switchback spiral up a tower of spools, one huge
 spring launch, and a calm silver-needle bridge to a Silver Thimble at the
-top. Finishing it (worth more spools than level one) offers the choice to
-start the whole game over — your spool balance and unlocked characters are
-never reset.
+top. Finishing it (worth more spools than level one) opens a third level,
+**The Great Autumn Oak** — a harvest meadow of pumpkins, wheat and a
+scarecrow, with leaves blowing everywhere. Unlike the first two it isn't a
+line at all: the whole level winds *around* one enormous knitted oak. You
+hop a curving pumpkin patch, spiral up the trunk on fungus shelves, swinging
+acorns and big drifting leaves, bounce off leaf piles, and fight real
+gusts of wind (which nudge you mid-air, more the higher you climb) on the
+way to a leaf-pile launch into the canopy and the Golden Acorn at the crown.
+It pays the most spools of all, and finishing it offers the choice to start
+the whole game over — your spool balance and unlocked characters are never
+reset.
 
 Finish a run and you earn spools of thread — spend them in the Yarn Shop
 (the 👗 button) to unlock new knitted friends, each a genuinely different
 animal, not just a recolour: **Evalina**, a pink bunny with a bow in her
 ears and a little crochet dress; **Clementine**, a peachy fox with a bushy
-tail; and **Marina**, a minty seal with flippers instead of paws. Whoever
-you're wearing remembers itself between sessions.
+tail; and **Marina**, a minty seal with flippers instead of paws.
+
+There's also a **Legendary** tier — dearer and a lot more bombastic, each with
+a glowing aura, big extras and a trail of particles as they move:
+**Ember** (a dragon with flapping bat wings, golden horns and spikes, and a
+trail of embers), **Stardust** (a unicorn with a glowing spiral horn, rainbow
+mane and tail, and a trail of rainbow stars) and **Solara** (a phoenix with
+feathered flame wings, a tail fan, a crown of fire and a blaze of sparks).
+Whoever you're wearing remembers itself between sessions.
 
 Standing still for a couple of seconds sets off a little gesture — a
 curious look around, a big stretch, a happy wiggle — and any input
@@ -85,9 +100,10 @@ works with no internet connection). No build step, no dependencies to install.
 |---|---|
 | `src/textures.js` | paints every fabric — knit stitches, felt, weave, patchwork, wound thread — onto 2D canvases at load time |
 | `src/bear.js` | builds the knitted character out of lumpy spheres, parameterized by a "skin" (colours + ear shape), and animates it — walking, jumping, hovering, idle gestures |
-| `src/characters.js` | the roster: Bramble, Evalina, Clementine, Marina — each just a set of yarn colours and an ear shape |
+| `src/characters.js` | the roster, in two tiers — everyday friends and legendary ones — each a species plus yarn colours and (for legendaries) a glow and particle trail |
 | `src/progress.js` | localStorage-backed currency, unlocks and the selected character |
-| `src/level.js` | both worlds: platforms, props, collectibles and checkpoints for level 1 and level 2 |
+| `src/level.js` | all three worlds: platforms, props, collectibles and checkpoints |
+| `src/leaves.js` | the field of tumbling autumn leaves that follows you through level 3 |
 | `src/game.js` | movement, collision, camera, the game loop, and switching between levels |
 | `src/particles.js` | puffs of lint, sparkles and confetti scraps |
 | `src/sound.js` | a small soft synth for hops, boings, the fanfare, and a generative ambient soundtrack |

@@ -1,4 +1,4 @@
-import { Game } from './game.js';
+import { Game, LEVELS } from './game.js';
 import { CHARACTERS, findCharacter } from './characters.js';
 import { getCurrency, getUnlocked, getSelected, setSelected, unlock, spendCurrency } from './progress.js';
 
@@ -27,7 +27,7 @@ const ui = {
     setTimeout(() => { this.hintEl.style.opacity = '0'; }, 7000);
   },
 
-  win({ collected, total, earned, totalCurrency, levelName, hasNextLevel, isFinal }) {
+  win({ collected, total, earned, totalCurrency, levelName, hasNextLevel, nextLevelNumber, isFinal }) {
     const name = findCharacter(getSelected()).name;
     document.getElementById('winline').textContent = `${name} sits at the very top of ${levelName}.`;
     document.getElementById('wincount').textContent =
@@ -35,7 +35,9 @@ const ui = {
         ? `And every single button — all ${total} of them. Perfect stitching!`
         : `You gathered ${collected} of ${total} buttons along the way.`;
     document.getElementById('winearned').textContent = `You earned ${earned} 🧵 spools — ${totalCurrency} saved up.`;
-    document.getElementById('winNextLevelBtn').style.display = hasNextLevel ? '' : 'none';
+    const nextBtn = document.getElementById('winNextLevelBtn');
+    nextBtn.style.display = hasNextLevel ? '' : 'none';
+    nextBtn.textContent = `${nextLevelNumber === 3 ? '🍂' : '🌙'} Level ${nextLevelNumber}`;
     document.getElementById('winResetBtn').style.display = isFinal ? '' : 'none';
     this.winEl.classList.add('show');
     renderCurrencyBadge();
@@ -64,16 +66,25 @@ function renderShop() {
   const currency = getCurrency();
   document.getElementById('shopCurrency').textContent = `🧵 ${currency} spools saved`;
 
-  shopGrid.innerHTML = '';
+  const grids = {
+    everyday: document.getElementById('shopGrid'),
+    legendary: document.getElementById('legendGrid'),
+  };
+  Object.values(grids).forEach((g) => { g.innerHTML = ''; });
+
   CHARACTERS.forEach((c) => {
     const owned = unlocked.includes(c.id);
     const isSelected = selected === c.id;
+    const legendary = c.tier === 'legendary';
     const card = document.createElement('div');
-    card.className = 'charCard' + (isSelected ? ' selected' : '');
+    card.className = 'charCard' + (legendary ? ' legendary' : '') + (isSelected ? ' selected' : '');
 
     const swatch = document.createElement('div');
     swatch.className = 'charSwatch';
-    swatch.style.background = `linear-gradient(135deg, ${c.swatch[0]}, ${c.swatch[1]})`;
+    swatch.style.background = legendary
+      ? `radial-gradient(circle at 35% 30%, #fff, ${c.swatch[0]} 25%, ${c.swatch[1]} 80%)`
+      : `linear-gradient(135deg, ${c.swatch[0]}, ${c.swatch[1]})`;
+    if (c.emoji) swatch.textContent = c.emoji;
     card.appendChild(swatch);
 
     const name = document.createElement('div');
@@ -112,7 +123,7 @@ function renderShop() {
       });
     }
     card.appendChild(btn);
-    shopGrid.appendChild(card);
+    grids[legendary ? 'legendary' : 'everyday'].appendChild(card);
   });
 }
 
@@ -153,8 +164,9 @@ document.getElementById('keepgoing').addEventListener('click', () => {
 
 document.getElementById('winNextLevelBtn').addEventListener('click', () => {
   document.getElementById('win').classList.remove('show');
-  game.loadLevel(2);
-  ui.toast('Level 2 — The Midnight Mending Loft');
+  const next = game.levelNumber + 1;
+  game.loadLevel(next);
+  ui.toast(`Level ${next} — ${LEVELS[next].name}`);
 });
 
 document.getElementById('winResetBtn').addEventListener('click', () => {

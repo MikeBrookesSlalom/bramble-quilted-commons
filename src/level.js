@@ -3,6 +3,7 @@ import {
   knitCanvas, feltCanvas, weaveCanvas, quiltCanvas, threadCanvas,
   fabricMaterial, makeTexture,
 } from './textures.js';
+import { leafShape } from './leaves.js';
 
 /* ------------------------------------------------------------------
    The Quilted Commons — one level, stitched together out of a
@@ -25,7 +26,12 @@ export class World {
     this.goal = null;
 
     this.geo = {};
-    if (levelNumber === 2) {
+    this.route = [];   // the intended path, recorded by levels that want automated route tests
+    this.wind = null;  // set by levels with gusty air
+    if (levelNumber === 3) {
+      this.mat = this.buildMaterialsLevel3();
+      this.buildLevel3();
+    } else if (levelNumber === 2) {
       this.mat = this.buildMaterialsLevel2();
       this.buildLevel2();
     } else {
@@ -970,4 +976,471 @@ export class World {
       });
     }
   }
+
+  buildMaterialsLevel3() {
+    const felt = (color, seed, rep = 2) => fabricMaterial(feltCanvas({ color, seed }), { repeat: rep });
+    const bark = fabricMaterial(
+      knitCanvas({ yarnA: '#8a5a38', yarnB: '#4e301c', blend: 0.5, cols: 6, rows: 12, seed: 231 }),
+      { repeat: 1, bump: 0.7 }
+    );
+    bark.map.repeat.set(5, 3);
+    bark.bumpMap.repeat.set(5, 3);
+    const hay = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
+    return {
+      quilt: fabricMaterial(quiltCanvas({ seed: 141, palette: ['#e8b04a', '#d9822b', '#c8452e', '#f0c870', '#b9772e', '#d6a23c', '#a8532a', '#e9ba5a'] }), { repeat: 1, bump: 0.25 }),
+      quiltSide: fabricMaterial(weaveCanvas({ color: '#8a5a38', seed: 232 }), { repeat: 3, bump: 0.3 }),
+      grass: felt('#c9a23c', 233, 4),
+      feltPink: felt('#c8452e', 234),     // crimson
+      feltMint: felt('#e8822f', 235),     // pumpkin orange
+      feltButter: felt('#f2c14e', 236),   // harvest yellow
+      feltLilac: felt('#9b3a3a', 237),    // burgundy
+      feltSky: felt('#d9953a', 238),      // amber
+      feltCoral: felt('#d86a3a', 239),    // rust
+      feltCream: felt('#f6e7c8', 240),
+      feltMoss: felt('#8b8a3a', 241),     // olive stems
+      linen: fabricMaterial(weaveCanvas({ color: '#d9b878', seed: 242 }), { repeat: 2, bump: 0.35 }),
+      denim: fabricMaterial(weaveCanvas({ color: '#8a5a38', seed: 243 }), { repeat: 2, bump: 0.35 }),
+      knitMint: fabricMaterial(knitCanvas({ yarnA: '#fbe3b0', yarnB: '#e8822f', blend: 0.5, seed: 244 }), { repeat: 2, bump: 0.5 }),
+      knitPeach: fabricMaterial(knitCanvas({ yarnA: '#fbe3b0', yarnB: '#d9582b', blend: 0.5, seed: 245 }), { repeat: 2, bump: 0.5 }),
+      knitBlue: fabricMaterial(knitCanvas({ yarnA: '#fbe3b0', yarnB: '#f2c14e', blend: 0.45, seed: 246 }), { repeat: 2, bump: 0.5 }),
+      threadPink: fabricMaterial(threadCanvas({ color: '#c8452e', seed: 247 }), { repeat: 2, bump: 0.4 }),
+      threadMint: fabricMaterial(threadCanvas({ color: '#e8822f', seed: 248 }), { repeat: 2, bump: 0.4 }),
+      threadButter: fabricMaterial(threadCanvas({ color: '#f2c14e', seed: 249 }), { repeat: 2, bump: 0.4 }),
+      threadLilac: fabricMaterial(threadCanvas({ color: '#9b3a3a', seed: 250 }), { repeat: 2, bump: 0.4 }),
+      wood: new THREE.MeshStandardMaterial({ color: 0x7a4e2c, roughness: 0.9 }),
+      metal: new THREE.MeshStandardMaterial({ color: 0xf2e6cf, roughness: 0.3, metalness: 0.45 }),
+      gold: new THREE.MeshStandardMaterial({ color: 0xf0c04a, roughness: 0.35, metalness: 0.5, emissive: 0x6b4a05, emissiveIntensity: 0.35 }),
+      stuffing: new THREE.MeshStandardMaterial({ color: 0xfff1d6, roughness: 1 }),
+      pinkYarn: new THREE.MeshStandardMaterial({ color: 0xb8412a, roughness: 0.95 }),
+      bark,
+      hay,
+      pumpkin: felt('#e8762c', 251),
+      acornCap: felt('#b9854c', 252),
+      acornNut: felt('#d8a45c', 253),
+    };
+  }
+
+  /* ================= level 3: The Great Autumn Oak ================= */
+  /* Not a straight climb this time: the whole level wraps around one
+     enormous oak. You hop through a pumpkin patch, spiral up the trunk
+     on fungus shelves, swinging acorns and big drifting leaves while
+     autumn gusts shove you sideways, launch off a leaf pile into the
+     canopy, and climb the crown to the Golden Acorn. */
+
+  buildLevel3() {
+    const M = this.mat;
+    const T = { x: 0, z: -24 };
+    const spiral = (phi, rad = 8) => [T.x + rad * Math.sin(phi), T.z + rad * Math.cos(phi)];
+    const route = (name, kind, x, y, z, r, extra = {}) => this.route.push({ name, kind, x, y, z, r, ...extra });
+    this.wind = { dir: [1, 0.22], base: 0.5, gust: 3.6, minY: 9, maxY: 17 };
+
+    /* --- 1. the quilted harvest meadow --- */
+    const island = this.addCyl(0, 0, -12, 22, 3, M.quilt, { seg: 56 });
+    island.mesh.material = [M.quiltSide, M.quilt, M.quiltSide];
+    island.mesh.geometry = new THREE.CylinderGeometry(22, 20.8, 3, 56);
+    const skirt = new THREE.Mesh(new THREE.TorusGeometry(21.9, 0.6, 10, 60), M.grass);
+    skirt.rotation.x = Math.PI / 2;
+    skirt.position.set(0, -0.2, -12);
+    this.group.add(skirt);
+
+    // standing wheat, two fields either side of the path
+    const wheatGeo = new THREE.CapsuleGeometry(0.035, 1.1, 3, 5);
+    wheatGeo.translate(0, 0.55, 0);
+    const headGeo = new THREE.SphereGeometry(0.09, 6, 5);
+    headGeo.scale(1, 2.6, 1);
+    headGeo.translate(0, 1.25, 0);
+    const wheatSpots = [];
+    const inField = (x, z) =>
+      (x > -19 && x < -9 && z > -22 && z < 4) || (x > 10.5 && x < 19 && z > -8 && z < 9) || (x > -16 && x < -6 && z > 6 && z < 13);
+    while (wheatSpots.length < 520) {
+      const x = (Math.random() - 0.5) * 40, z = -12 + (Math.random() - 0.5) * 40;
+      if (inField(x, z)) wheatSpots.push([x, z]);
+    }
+    const stalks = new THREE.InstancedMesh(wheatGeo, M.hay, wheatSpots.length);
+    const heads = new THREE.InstancedMesh(headGeo, M.hay, wheatSpots.length);
+    const dummy = new THREE.Object3D();
+    const col = new THREE.Color();
+    wheatSpots.forEach(([x, z], i) => {
+      dummy.position.set(x, 0, z);
+      dummy.rotation.set((Math.random() - 0.5) * 0.25, Math.random() * 6, (Math.random() - 0.5) * 0.25);
+      dummy.scale.set(1, 0.8 + Math.random() * 0.55, 1);
+      dummy.updateMatrix();
+      stalks.setMatrixAt(i, dummy.matrix);
+      heads.setMatrixAt(i, dummy.matrix);
+      col.setHSL(0.11 + Math.random() * 0.03, 0.62, 0.5 + Math.random() * 0.14);
+      stalks.setColorAt(i, col);
+      heads.setColorAt(i, col);
+    });
+    stalks.castShadow = true;
+    this.group.add(stalks, heads);
+
+    // fallen leaves scattered flat on the ground
+    const flat = new THREE.ShapeGeometry(leafShape(0.9, 0.34));
+    flat.rotateX(-Math.PI / 2);
+    const litter = new THREE.InstancedMesh(flat, new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), 170);
+    const litterCols = [0xc8452e, 0xd9582b, 0xe8822f, 0xf0a030, 0xf2c14e, 0x9b3a22];
+    for (let i = 0; i < 170; i++) {
+      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * 20;
+      dummy.position.set(Math.cos(a) * r, 0.03 + Math.random() * 0.02, -12 + Math.sin(a) * r);
+      dummy.rotation.set(0, Math.random() * 6, 0);
+      dummy.scale.setScalar(0.8 + Math.random() * 1.1);
+      dummy.updateMatrix();
+      litter.setMatrixAt(i, dummy.matrix);
+      litter.setColorAt(i, col.setHex(litterCols[Math.floor(Math.random() * litterCols.length)]));
+    }
+    this.group.add(litter);
+
+    // haystacks
+    for (const [hx, hz] of [[-12, -8], [-14.5, -2], [12.5, 2.5], [14, -5]]) {
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.8, 1.6, 20), M.feltButter);
+      base.position.set(hx, 0.8, hz);
+      const top = new THREE.Mesh(new THREE.ConeGeometry(1.85, 1.5, 20), M.feltSky);
+      top.position.set(hx, 2.3, hz);
+      [base, top].forEach((m) => { m.castShadow = true; this.group.add(m); });
+    }
+
+    // a scarecrow keeping watch near the start
+    const sx = -5.5, sz = 0.5;
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 3.1, 8), M.wood);
+    post.position.set(sx, 1.55, sz);
+    const arms = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 2.5, 8), M.wood);
+    arms.rotation.z = Math.PI / 2;
+    arms.position.set(sx, 2.3, sz);
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.62, 14, 10), M.feltSky);
+    body.scale.set(1, 1.15, 0.8);
+    body.position.set(sx, 1.95, sz);
+    const sack = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 12), M.feltCream);
+    sack.position.set(sx, 3.2, sz);
+    const hat = new THREE.Mesh(new THREE.ConeGeometry(0.5, 0.6, 14), M.feltLilac);
+    hat.position.set(sx, 3.8, sz);
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.78, 0.07, 18), M.feltLilac);
+    brim.position.set(sx, 3.52, sz);
+    const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.09, 8, 16), M.feltPink);
+    scarf.rotation.x = Math.PI / 2;
+    scarf.position.set(sx, 2.8, sz);
+    [post, arms, body, sack, hat, brim, scarf].forEach((m) => { m.castShadow = true; this.group.add(m); });
+    for (const side of [-1, 1]) {
+      const straw = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.5, 8), M.feltButter);
+      straw.rotation.z = Math.PI / 2 * -side;
+      straw.position.set(sx + side * 1.35, 2.3, sz);
+      this.group.add(straw);
+    }
+
+    // autumn asters
+    const aster = [M.feltPink, M.feltMint, M.feltButter, M.feltCoral, M.feltLilac];
+    for (let i = 0; i < 22; i++) {
+      const a = Math.random() * Math.PI * 2, r = 4 + Math.random() * 16;
+      const fx = Math.cos(a) * r, fz = -12 + Math.sin(a) * r;
+      if (inField(fx, fz) || (fx > -1 && fx < 9 && fz > -17 && fz < 8)) continue;
+      this.feltFlower(fx, 0, fz, 0.55 + Math.random() * 0.5, aster[Math.floor(Math.random() * aster.length)]);
+    }
+    for (let i = 0; i < 26; i++) {
+      const a = Math.random() * Math.PI * 2, r = 3 + Math.random() * 17;
+      const gx = Math.cos(a) * r, gz = -12 + Math.sin(a) * r;
+      if (inField(gx, gz)) continue;
+      this.grassTuft(gx, 0, gz, M.grass);
+    }
+
+    // bunting across the welcome path
+    for (const sideX of [-4.4, 4.4]) {
+      const fp = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.13, 3.6, 8), M.wood);
+      fp.position.set(sideX, 1.8, 2.6);
+      fp.castShadow = true;
+      this.group.add(fp);
+    }
+    this.bunting([-4.4, 3.5, 2.6], [4.4, 3.5, 2.6], 1.0);
+
+    this.addCheckpoint(2.8, 0, 3.4, 'The Harvest Meadow').active = true;
+    this.addCollectible(-5.5, 1.5, 2.8);
+
+    /* --- 2. the pumpkin patch: a curving hop toward the oak --- */
+    const pumpkin = (x, topY, z, r, collide = true) => {
+      const geo = new THREE.SphereGeometry(r, 26, 18);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const px = pos.getX(i), py = pos.getY(i), pz = pos.getZ(i);
+        const ang = Math.atan2(pz, px);
+        const k = 1 + 0.07 * Math.cos(ang * 9);
+        pos.setXYZ(i, px * k, py * 0.74, pz * k);
+      }
+      geo.computeVertexNormals();
+      const body = new THREE.Mesh(geo, M.pumpkin);
+      body.position.set(x, topY - r * 0.74, z);
+      body.castShadow = true;
+      this.group.add(body);
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.16, 0.38, 8), M.feltMoss);
+      stem.position.set(x, topY + 0.08, z);
+      this.group.add(stem);
+      if (collide) {
+        const c = this.addCyl(x, topY, z, r * 0.95, topY + 0.01, M.pumpkin, { seg: 20 });
+        c.mesh.visible = false;
+        return c;
+      }
+    };
+    const pumpkins = [
+      [2.5, 0.9, -1.5, 1.6], [5.2, 1.6, -5.8, 1.6], [7.0, 2.3, -10.0, 1.6], [7.3, 3.0, -14.2, 1.6],
+    ];
+    pumpkins.forEach(([x, y, z, r], i) => {
+      pumpkin(x, y, z, r);
+      route(`pumpkin ${i + 1}`, 'static', x, y, z, r * 0.95);
+    });
+    for (const [x, z, r] of [[-3, -7, 1.1], [-1.5, -11, 0.9], [11, -9.5, 1.3], [-8, -13, 1.2], [4, 5.5, 0.8]]) {
+      pumpkin(x, r * 0.74 * 1.0 + 0.05, z, r, false);
+    }
+    this.addCollectible(5.2, 3.0, -5.8);
+    this.addCollectible(7.3, 4.4, -14.2);
+    this.addCheckpoint(7.3, 3.0, -15.0, 'The Pumpkin Patch');
+
+    /* --- 3. the great oak --- */
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(3.0, 4.8, 33, 32), M.bark);
+    trunk.position.set(T.x, 14.5, T.z);
+    trunk.castShadow = true;
+    trunk.receiveShadow = true;
+    this.group.add(trunk);
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2 + 0.3;
+      const root = new THREE.Mesh(new THREE.SphereGeometry(1.4, 12, 10), M.bark);
+      root.scale.set(2.3, 0.55, 0.9);
+      root.rotation.y = -a;
+      root.position.set(T.x + Math.sin(a) * 5.3, 0.2, T.z + Math.cos(a) * 5.3);
+      root.castShadow = true;
+      this.group.add(root);
+    }
+    // a ring of little toadstools round the roots
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2 + 0.7;
+      const mx = T.x + Math.sin(a) * 7.2, mz = T.z + Math.cos(a) * 7.2;
+      const stemM = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.5, 8), M.feltCream);
+      stemM.position.set(mx, 0.25, mz);
+      const capM = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), i % 2 ? M.feltPink : M.feltMint);
+      capM.position.set(mx, 0.5, mz);
+      this.group.add(stemM, capM);
+    }
+
+    // platform builders -------------------------------------------------
+    const shelfMats = [M.feltCoral, M.feltMint, M.feltPink, M.feltButter, M.feltSky];
+    let mi = 0;
+    const stubTo = (x, z, y, rad) => {
+      const dx = T.x - x, dz = T.z - z;
+      const len = Math.max(0.5, rad - 3.4);
+      const dir = new THREE.Vector3(dx, 0, dz).normalize();
+      const stub = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.5, len, 8), M.bark);
+      stub.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      stub.position.set(x + dir.x * (len / 2 + 0.6), y - 0.55, z + dir.z * (len / 2 + 0.6));
+      stub.castShadow = true;
+      this.group.add(stub);
+    };
+    const shelf = (name, phi, y, r = 1.75) => {
+      const [x, z] = spiral(phi);
+      const c = this.addCyl(x, y, z, r, 0.6, shelfMats[mi++ % shelfMats.length], { rBottom: r * 0.62, seg: 24 });
+      for (const k of [0.66, 0.36]) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(r * k, 0.035, 6, 28), M.feltCream);
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = 0.31;
+        c.mesh.add(ring);
+      }
+      stubTo(x, z, y, 8);
+      route(name, 'static', x, y, z, r);
+      return c;
+    };
+    const rest = (name, phi, y, label) => {
+      const [x, z] = spiral(phi);
+      const c = this.addCyl(x, y, z, 2.6, 0.8, M.feltCream, { rBottom: 2.3, seg: 30 });
+      for (const k of [0.25, 0.45, 0.65, 0.85]) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(2.6 * k, 0.04, 6, 30), M.bark);
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = 0.41;
+        c.mesh.add(ring);
+      }
+      stubTo(x, z, y, 8);
+      this.addCheckpoint(x, y, z, label);
+      route(name, 'static', x, y, z, 2.6);
+      return c;
+    };
+    const swing = (name, phi, y, amp = 1.05) => {
+      const [x, z] = spiral(phi);
+      const axis = Math.abs(Math.cos(phi)) >= Math.abs(Math.sin(phi)) ? 'x' : 'z';
+      const c = this.addCyl(x, y, z, 1.5, 0.5, M.acornCap, {
+        rBottom: 1.2, seg: 22,
+        move: {
+          axis, amp, speed: 0.6, phase: phi * 1.7,
+          // a pendulum rises a little at each end of its swing
+          extra: (m) => { const off = m.col.pos[m.axis] - m.base[m.axis]; m.col.pos.y = m.base.y + 0.12 * off * off; },
+        },
+      });
+      const nut = new THREE.Mesh(new THREE.SphereGeometry(0.85, 16, 12), M.acornNut);
+      nut.scale.set(0.9, 1.15, 0.9);
+      nut.position.y = -0.95;
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.35, 8), M.bark);
+      tip.rotation.x = Math.PI;
+      tip.position.y = -2.0;
+      const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 9, 6), M.pinkYarn);
+      rope.position.y = 4.75;
+      c.mesh.add(nut, tip, rope);
+      route(name, 'mover', x, y, z, 1.5, { axis, amp });
+      return c;
+    };
+    const pile = (name, phi, y, bounce, r = 1.5, rad = 8) => {
+      const [x, z] = spiral(phi, rad);
+      const c = this.addCyl(x, y, z, r, 0.5, M.feltCoral, { bounce, seg: 22 });
+      const mound = new THREE.Group();
+      const lumps = [M.feltPink, M.feltMint, M.feltButter, M.feltLilac, M.feltSky];
+      for (let i = 0; i < 7; i++) {
+        const lump = new THREE.Mesh(new THREE.SphereGeometry(r * 0.55, 12, 9), lumps[i % lumps.length]);
+        const a = (i / 7) * Math.PI * 2;
+        lump.position.set(Math.cos(a) * r * 0.5, 0.18 + (i % 2) * 0.12, Math.sin(a) * r * 0.5);
+        lump.scale.set(1, 0.55, 1);
+        mound.add(lump);
+      }
+      const crown = new THREE.Mesh(new THREE.SphereGeometry(r * 0.62, 14, 10), M.feltButter);
+      crown.scale.set(1, 0.6, 1);
+      crown.position.y = 0.34;
+      mound.add(crown);
+      mound.position.set(x, y + 0.02, z);
+      this.group.add(mound);
+      c.padCoil = mound;
+      route(name, 'bounce', x, y, z, r, { bounce });
+      return c;
+    };
+    const bigLeaf = (name, phi, y, ph, tint) => {
+      const [x, z] = spiral(phi);
+      const c = this.addCyl(x, y, z, 1.55, 0.3, tint, {
+        seg: 22, move: { axis: 'y', amp: 0.45, speed: 0.8, phase: ph },
+      });
+      c.mesh.visible = false;
+      const g = new THREE.Group();
+      const geo = new THREE.ExtrudeGeometry(leafShape(4.0, 1.5), { depth: 0.3, bevelEnabled: false });
+      geo.rotateX(-Math.PI / 2);
+      geo.translate(0, -0.15 + 0.15, 0);
+      const body = new THREE.Mesh(geo, tint);
+      body.position.y = -0.3 + 0.15;
+      body.rotation.y = -phi + 0.4;
+      body.castShadow = true;
+      body.receiveShadow = true;
+      g.add(body);
+      const vein = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.04, 3.7), M.feltCream);
+      vein.position.y = 0.17;
+      vein.rotation.y = -phi + 0.4;
+      g.add(vein);
+      g.position.copy(c.pos);
+      this.group.add(g);
+      c.visual = g;
+      route(name, 'mover', x, y, z, 1.55, { axis: 'y', amp: 0.45 });
+      return c;
+    };
+
+    /* --- 4. up the spiral --- */
+    shelf('n1', 0.80, 3.9);
+    shelf('n2', 1.35, 4.8);
+    swing('n3 swing', 1.90, 5.7);
+    shelf('n4', 2.45, 6.6);
+    rest('R1', 3.05, 7.5, 'Fungus Steps');
+    pile('n6 leaf pile', 3.70, 8.2, 15.5);
+    shelf('n7', 4.30, 11.0);
+    swing('n8 swing', 4.85, 11.9);
+    shelf('n9', 5.40, 12.8);
+    rest('R2', 6.00, 13.7, 'The Windy Bend');
+    bigLeaf('n11 leaf', 6.75, 14.6, 0.0, M.feltButter);
+    bigLeaf('n12 leaf', 7.45, 15.5, 2.1, M.feltMint);
+    shelf('n13', 8.05, 16.4);
+    swing('n14 swing', 8.60, 17.3);
+    shelf('n15', 9.15, 18.2);
+    shelf('n16', 9.70, 19.1);
+    pile('launch pad', 10.25, 19.1, 25, 2.0);
+    rest('R3', 10.90, 28.4, 'Treetop Landing');
+    swing('c2 swing', 11.50, 29.3);
+    shelf('c3', 12.05, 30.2);
+    shelf('c4', 12.60, 31.1);
+
+    // buttons: placed explicitly so each sits just above its platform
+    const buttonAt = (phi, y) => { const [x, z] = spiral(phi); this.addCollectible(x, y + 1.35, z); };
+    buttonAt(1.90, 5.7);
+    buttonAt(3.05, 7.5);
+    buttonAt(4.85, 11.9);
+    buttonAt(6.75, 14.6);
+    buttonAt(7.45, 15.5);
+    buttonAt(8.60, 17.3);
+    buttonAt(10.90, 28.4);
+    buttonAt(12.05, 30.2);
+
+    /* --- 5. the crown and the golden acorn --- */
+    const crownTop = 32.0;
+    this.addCyl(T.x, crownTop, T.z, 5.6, 1.4, M.feltCream, { rBottom: 4.4, seg: 40 });
+    route('crown', 'static', T.x, crownTop, T.z, 5.6);
+    for (let i = 0; i < 5; i++) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.0 + i * 0.8, 0.05, 6, 36), M.bark);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(T.x, crownTop + 0.02, T.z);
+      this.group.add(ring);
+    }
+    this.addCheckpoint(T.x - 3.2, crownTop, T.z + 2.6, 'The Crown');
+    this.addCollectible(T.x + 3.4, crownTop + 1.35, T.z + 2.2);
+    this.addCollectible(T.x - 3.0, crownTop + 1.35, T.z - 2.8);
+
+    // the canopy: great puffs of red, orange and gold above the crown
+    const canopyMats = [M.feltPink, M.feltMint, M.feltButter, M.feltCoral, M.feltSky, M.feltLilac];
+    // a roof of foliage high above the crown, and a leafy wall further out,
+    // so the camera has clear air around the Golden Acorn
+    for (let i = 0; i < 18; i++) {
+      const a = Math.random() * Math.PI * 2, rr = Math.random() * 12;
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(2.6 + Math.random() * 2.4, 14, 11), canopyMats[i % canopyMats.length]);
+      puff.scale.set(1, 0.65 + Math.random() * 0.3, 1);
+      puff.position.set(T.x + Math.cos(a) * rr, 44 + Math.random() * 4, T.z + Math.sin(a) * rr);
+      puff.castShadow = true;
+      this.group.add(puff);
+    }
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + Math.random() * 0.3, rr = 22 + Math.random() * 5;
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(3.4 + Math.random() * 2.6, 14, 11), canopyMats[(i + 2) % canopyMats.length]);
+      puff.position.set(T.x + Math.cos(a) * rr, 26 + Math.random() * 16, T.z + Math.sin(a) * rr);
+      puff.castShadow = true;
+      this.group.add(puff);
+    }
+    // a bundle of hanging leaves just under the canopy
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const lf = new THREE.Mesh(new THREE.ShapeGeometry(leafShape(1.3, 0.5)), new THREE.MeshLambertMaterial({ color: [0xc8452e, 0xe8822f, 0xf2c14e][i % 3], side: THREE.DoubleSide }));
+      lf.position.set(T.x + Math.cos(a) * 6.8, 33.8 + (i % 3) * 0.5, T.z + Math.sin(a) * 6.8);
+      lf.rotation.set(0.2, a, 0.1);
+      this.group.add(lf);
+    }
+
+    // the Golden Acorn
+    const goal = new THREE.Group();
+    const nutG = new THREE.Mesh(new THREE.SphereGeometry(0.85, 22, 16), M.gold);
+    nutG.scale.set(0.95, 1.2, 0.95);
+    nutG.position.y = 1.0;
+    goal.add(nutG);
+    const capG = new THREE.Mesh(new THREE.SphereGeometry(0.92, 22, 12, 0, Math.PI * 2, 0, Math.PI / 2), M.feltCoral);
+    capG.scale.set(1, 0.8, 1);
+    capG.position.y = 1.55;
+    goal.add(capG);
+    const tipG = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.4, 8), M.gold);
+    tipG.rotation.x = Math.PI;
+    tipG.position.y = 0.0;
+    goal.add(tipG);
+    const stemG = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 0.4, 8), M.bark);
+    stemG.position.y = 2.35;
+    goal.add(stemG);
+    goal.position.set(T.x, crownTop + 0.9, T.z);
+    this.group.add(goal);
+    this.goal = { group: goal, pos: new THREE.Vector3(T.x, crownTop + 1.5, T.z), reached: false };
+    const plinth = this.addCyl(T.x, crownTop + 0.9, T.z, 1.3, 0.5, M.knitBlue, { seg: 22 });
+    plinth.tag = 'pedestal';
+
+    // warm clouds drifting past the tree
+    const cloudDefs = [
+      [-22, 8, -10, 1.3], [24, 14, -30, 1.5], [-26, 22, -24, 1.4],
+      [22, 28, -14, 1.1], [-18, 34, -40, 1.5], [26, 38, -34, 1.2],
+    ];
+    for (const [cx, cy, cz, cs] of cloudDefs) {
+      const c = this.cloud(cx, cy, cz, cs);
+      this.movers.push({
+        col: { pos: c.position, mesh: c }, base: c.position.clone(), axis: 'x',
+        amp: 1.6 + Math.random() * 1.8, speed: 0.1 + Math.random() * 0.1,
+        phase: Math.random() * 6, delta: new THREE.Vector3(),
+      });
+    }
+  }
+
 }

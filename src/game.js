@@ -3,7 +3,8 @@ import { World } from './level.js';
 import { createBear, animateBear, bearLandSquash } from './bear.js';
 import { findCharacter } from './characters.js';
 import { getSelected, addCurrency } from './progress.js';
-import { skyTexture, nightSkyTexture } from './textures.js';
+import { skyTexture, nightSkyTexture, autumnSkyTexture } from './textures.js';
+import { LeafField } from './leaves.js';
 import { Particles } from './particles.js';
 import { Sound } from './sound.js';
 
@@ -22,7 +23,7 @@ const PLAYER_H = 1.55;
 
 // per-level metadata: spawn point, display name, and the spool reward
 // formula for finishing it
-const LEVELS = {
+export const LEVELS = {
   1: {
     name: 'The Quilted Commons',
     spawn: [0, 0.2, 6],
@@ -33,7 +34,13 @@ const LEVELS = {
     spawn: [0, 0.2, 6],
     reward: (collected) => 60 + collected * 8,
   },
+  3: {
+    name: 'The Great Autumn Oak',
+    spawn: [0, 0.2, 6],
+    reward: (collected) => 110 + collected * 12,
+  },
 };
+export const LAST_LEVEL = 3;
 
 export class Game {
   constructor(canvas, ui) {
@@ -64,7 +71,11 @@ export class Game {
     this.particles = new Particles(this.scene);
     this.sound = new Sound();
 
-    this.bear = createBear(findCharacter(getSelected()));
+    this.skin = findCharacter(getSelected());
+    this.bear = createBear(this.skin);
+    this.leaves = null;
+    this.trailAcc = 0;
+    this.windWarned = false;
     this.scene.add(this.bear);
 
     this.pos = new THREE.Vector3(0, 0.2, 6);
@@ -140,6 +151,9 @@ export class Game {
 
   // day for level 1, moonlit for level 2 — swaps sky, fog and lighting
   applyLevelTheme(levelNumber) {
+    // every theme builds a fresh sky — free the old one (and the GPU copies
+    // three.js derived from it) so repeated level swaps don't pile up
+    if (this.sky) this.sky.dispose();
     if (levelNumber === 2) {
       const sky = nightSkyTexture();
       this.scene.background = sky;
@@ -153,6 +167,20 @@ export class Game {
       this.fill.color.set(0x6a7fd0);
       this.fill.intensity = 0.4;
       this.renderer.toneMappingExposure = 0.92;
+    } else if (levelNumber === 3) {
+      // golden hour in an autumn meadow
+      const sky = autumnSkyTexture();
+      this.scene.background = sky;
+      this.sky = sky;
+      this.scene.fog = new THREE.FogExp2(0xf3d3a2, 0.0026);
+      this.sun.color.set(0xffd49a);
+      this.sun.intensity = 2.3;
+      this.hemi.color.set(0xffe2b4);
+      this.hemi.groundColor.set(0xb8683a);
+      this.hemi.intensity = 0.9;
+      this.fill.color.set(0xffbe82);
+      this.fill.intensity = 0.42;
+      this.renderer.toneMappingExposure = 1.08;
     } else {
       const sky = skyTexture();
       this.scene.background = sky;
@@ -197,6 +225,11 @@ export class Game {
     this.levelNumber = levelNumber;
     this.world = new World(this.scene, levelNumber);
     this.applyLevelTheme(levelNumber);
+
+    // autumn leaves only blow in level 3
+    if (this.leaves) { this.leaves.dispose(); this.leaves = null; }
+    if (levelNumber === 3) this.leaves = new LeafField(this.scene, 240);
+    this.windWarned = false;
 
     const level = LEVELS[levelNumber];
     this.pos.set(...level.spawn);
@@ -443,6 +476,21 @@ export class Game {
     this.bear.rotation.y = this.facing;
     animateBear(this.bear, dt, { speed, grounded: this.grounded, vy: this.vel.y, time: this.time, idleTimer: this.idleTimer, hovering: this.flutterTimer > 0 });
 
+    const fx = this.bear.userData.fx;
+    if (fx && fx.trail) this.emitTrail(dt, fx.trail, speed);
+
+    if (this.leaves) {
+      const w = this.windNow(this.pos.y + 12);
+      const breeze = 2.2 + (w ? w.gust * 7 : 0);
+      const dir = this.world.wind ? this.world.wind.dir : [1, 0.2];
+      this.leaves.update(dt, this.pos, { x: dir[0] * breeze, z: dir[1] * breeze }, w ? w.gust : 0);
+      const here = this.windNow();
+      if (here && here.h > 0.15 && !this.windWarned) {
+        this.windWarned = true;
+        this.ui.toast('Gusty up here — the wind nudges you in mid-air!');
+      }
+    }
+
     if (this.pos.y < this.respawnPos.y - 30 || this.pos.y < -20) this.respawn();
 
     this.updateCamera(dt);
@@ -527,6 +575,12 @@ export class Game {
     }
     this.vel.y = Math.max(this.vel.y, -42);
 
+    // autumn gusts nudge you while you're in the air (level 3, up the tree)
+    if (!this.grounded) {
+      const w = this.windNow();
+      if (w) { this.vel.x += w.x * dt; this.vel.z += w.z * dt; }
+    }
+
     // integrate in small steps so nothing tunnels through a platform
     const move = new THREE.Vector3(this.vel.x * dt, this.vel.y * dt, this.vel.z * dt);
     const steps = Math.min(8, Math.ceil(move.length() / 0.22) || 1);
@@ -538,6 +592,40 @@ export class Game {
       this.pos.y += move.y / steps;
       this.resolveVertical(prevFeet, wasGrounded && this.vel.y <= 0);
       if (this.vel.y === 0 || this.grounded) move.y = this.vel.y * dt;
+    }
+  }
+
+  // the breeze at a given height, gusting in slow waves (null if this
+  // level has no wind). h scales it up from nothing near the ground.
+  windNow(y = this.pos.y) {
+    const w = this.world.wind;
+    if (!w) return null;
+    const h = THREE.MathUtils.clamp((y - w.minY) / (w.maxY - w.minY), 0, 1);
+    const gust = Math.pow(Math.max(0, Math.sin(this.time * 0.45)), 2);
+    const strength = (w.base + w.gust * gust) * h;
+    return { x: w.dir[0] * strength, z: w.dir[1] * strength, gust, h };
+  }
+
+  // legendary friends leave a shimmering trail — embers, stars, sparks
+  emitTrail(dt, tr, speed) {
+    const active = speed > 1.0 || !this.grounded;
+    this.trailAcc += dt * (active ? tr.rate : tr.idleRate);
+    const n = Math.min(6, Math.floor(this.trailAcc));
+    this.trailAcc -= Math.floor(this.trailAcc);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, rr = 0.15 + Math.random() * 0.4;
+      const p = new THREE.Vector3(
+        this.pos.x + Math.cos(a) * rr - this.vel.x * 0.04,
+        this.pos.y + 0.2 + Math.random() * 1.4,
+        this.pos.z + Math.sin(a) * rr - this.vel.z * 0.04
+      );
+      const v = new THREE.Vector3(
+        (Math.random() - 0.5) * 0.9 - this.vel.x * 0.12,
+        tr.lift * (0.5 + Math.random() * 0.9),
+        (Math.random() - 0.5) * 0.9 - this.vel.z * 0.12
+      );
+      this.particles.spawn(p, v, tr.colors[Math.floor(Math.random() * tr.colors.length)],
+        0.6 + Math.random() * 0.7, (tr.size || 0.22) * (0.7 + Math.random() * 0.7), tr.grav ?? 0, tr.flutter ?? 0);
     }
   }
 
@@ -595,8 +683,10 @@ export class Game {
         totalCurrency,
         levelNumber: this.levelNumber,
         levelName: level.name,
-        hasNextLevel: this.levelNumber === 1,
-        isFinal: this.levelNumber >= 2,
+        hasNextLevel: this.levelNumber < LAST_LEVEL,
+        nextLevelNumber: this.levelNumber + 1,
+        nextLevelName: LEVELS[this.levelNumber + 1]?.name,
+        isFinal: this.levelNumber >= LAST_LEVEL,
       });
     }
   }
@@ -618,6 +708,7 @@ export class Game {
         });
       }
     });
+    this.skin = skin;
     this.bear = createBear(skin);
     this.bear.position.copy(pos);
     this.bear.rotation.y = facing;

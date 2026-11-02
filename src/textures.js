@@ -337,6 +337,48 @@ export function nightSkyTexture() {
   return t;
 }
 
+export function autumnSkyTexture() {
+  const c = makeCanvas(512);
+  const ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, 512);
+  g.addColorStop(0.0, '#f0a878');
+  g.addColorStop(0.35, '#f7c994');
+  g.addColorStop(0.7, '#fbe0b0');
+  g.addColorStop(1.0, '#f8d49a');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // a low golden sun with a wide warm halo
+  const sun = ctx.createRadialGradient(150, 330, 6, 150, 330, 170);
+  sun.addColorStop(0, 'rgba(255,248,214,0.95)');
+  sun.addColorStop(0.18, 'rgba(255,226,150,0.6)');
+  sun.addColorStop(1, 'rgba(255,200,120,0)');
+  ctx.fillStyle = sun;
+  ctx.fillRect(0, 160, 330, 340);
+
+  // a few streaky autumn clouds
+  const rand = mulberry32(55);
+  for (let i = 0; i < 9; i++) {
+    const x = rand() * 512, y = 60 + rand() * 230, w = 70 + rand() * 120;
+    const cg = ctx.createLinearGradient(x, y, x + w, y);
+    cg.addColorStop(0, 'rgba(255,240,215,0)');
+    cg.addColorStop(0.5, 'rgba(255,240,215,0.5)');
+    cg.addColorStop(1, 'rgba(255,240,215,0)');
+    ctx.fillStyle = cg;
+    ctx.fillRect(x, y, w, 7 + rand() * 7);
+  }
+  ctx.globalAlpha = 0.05;
+  for (let i = 0; i < 2200; i++) {
+    ctx.fillStyle = rand() > 0.5 ? '#ffffff' : '#d9955a';
+    ctx.fillRect(rand() * 512, rand() * 512, 1.6, 1.6);
+  }
+  ctx.globalAlpha = 1;
+  const t = new THREE.CanvasTexture(c);
+  t.mapping = THREE.EquirectangularReflectionMapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 export function skyTexture() {
   const c = makeCanvas(512);
   const ctx = c.getContext('2d');
