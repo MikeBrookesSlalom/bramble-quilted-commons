@@ -379,6 +379,179 @@ export function autumnSkyTexture() {
   return t;
 }
 
+
+/* ---------------- toy world textures ---------------- */
+
+// a bright painted sky with a rainbow, for the toy world
+export function toySkyTexture() {
+  const c = makeCanvas(512);
+  const ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, 512);
+  g.addColorStop(0.0, '#6fbaf5');
+  g.addColorStop(0.45, '#b8e2ff');
+  g.addColorStop(0.75, '#ffeef6');
+  g.addColorStop(1.0, '#fff4d8');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // a rainbow arching over the horizon
+  const stripes = ['#ff5d6c', '#ffa94d', '#ffe066', '#69db7c', '#4dabf7', '#9775fa'];
+  ctx.lineWidth = 9;
+  ctx.globalAlpha = 0.55;
+  stripes.forEach((col, i) => {
+    ctx.strokeStyle = col;
+    ctx.beginPath();
+    ctx.arc(330, 400, 190 - i * 9, Math.PI, Math.PI * 2);
+    ctx.stroke();
+  });
+  ctx.globalAlpha = 1;
+
+  // a cheerful sun and a few painted clouds
+  const sun = ctx.createRadialGradient(100, 120, 4, 100, 120, 70);
+  sun.addColorStop(0, 'rgba(255,248,200,1)');
+  sun.addColorStop(0.35, 'rgba(255,230,120,0.8)');
+  sun.addColorStop(1, 'rgba(255,230,120,0)');
+  ctx.fillStyle = sun;
+  ctx.fillRect(0, 20, 220, 220);
+  const rand = mulberry32(88);
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  for (let i = 0; i < 7; i++) {
+    const x = rand() * 512, y = 150 + rand() * 170, r = 14 + rand() * 18;
+    for (let k = 0; k < 4; k++) {
+      ctx.beginPath();
+      ctx.arc(x + k * r * 0.9, y + (k % 2) * -5, r * (0.8 + (k % 2) * 0.3), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.mapping = THREE.EquirectangularReflectionMapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// a lettered toy block face
+export function blockCanvas(letter, bg = '#e63946', fg = '#ffffff') {
+  const size = 256;
+  const c = makeCanvas(size);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = 'rgba(255,255,255,0.22)';
+  ctx.fillRect(10, 10, size - 20, 14);
+  ctx.fillRect(10, 10, 14, size - 20);
+  ctx.fillStyle = 'rgba(0,0,0,0.18)';
+  ctx.fillRect(10, size - 24, size - 20, 14);
+  ctx.fillRect(size - 24, 10, 14, size - 20);
+  ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(3, 3, size - 6, size - 6);
+  ctx.font = 'bold 170px "Chalkboard SE", "Comic Sans MS", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.fillText(letter, size / 2 + 6, size / 2 + 12);
+  ctx.fillStyle = fg;
+  ctx.fillText(letter, size / 2, size / 2 + 6);
+  return c;
+}
+
+// a big painted playmat: grass, a winding road, a pond and little houses
+export function playmatCanvas() {
+  const size = 1024;
+  const c = makeCanvas(size);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#7fd36b';
+  ctx.fillRect(0, 0, size, size);
+  const rand = mulberry32(14);
+  for (let i = 0; i < 70; i++) {
+    ctx.fillStyle = rand() > 0.5 ? '#74c860' : '#8bde76';
+    ctx.beginPath();
+    ctx.arc(rand() * size, rand() * size, 14 + rand() * 30, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // the road
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#6b6f80';
+  ctx.lineWidth = 120;
+  ctx.beginPath();
+  ctx.moveTo(-40, 760); ctx.bezierCurveTo(300, 560, 340, 940, 620, 700); ctx.bezierCurveTo(820, 540, 760, 260, 1060, 300);
+  ctx.stroke();
+  ctx.strokeStyle = '#fff5b0';
+  ctx.lineWidth = 10;
+  ctx.setLineDash([34, 30]);
+  ctx.beginPath();
+  ctx.moveTo(-40, 760); ctx.bezierCurveTo(300, 560, 340, 940, 620, 700); ctx.bezierCurveTo(820, 540, 760, 260, 1060, 300);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  // a pond
+  ctx.fillStyle = '#4dabf7';
+  ctx.beginPath(); ctx.ellipse(230, 230, 150, 100, 0.3, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#a5d8ff'; ctx.lineWidth = 8; ctx.stroke();
+  // little houses and trees
+  const houses = [[760, 560, '#ff6b6b'], [870, 700, '#ffd43b'], [480, 340, '#9775fa'], [640, 120, '#ff922b']];
+  houses.forEach(([x, y, col]) => {
+    ctx.fillStyle = col; ctx.fillRect(x - 44, y - 30, 88, 66);
+    ctx.fillStyle = '#c92a2a'; ctx.beginPath(); ctx.moveTo(x - 56, y - 30); ctx.lineTo(x, y - 82); ctx.lineTo(x + 56, y - 30); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillRect(x - 12, y + 2, 24, 34);
+  });
+  [[120, 600], [300, 800], [520, 900], [940, 120], [980, 520], [380, 120]].forEach(([x, y]) => {
+    ctx.fillStyle = '#7a4a21'; ctx.fillRect(x - 7, y, 14, 40);
+    ctx.fillStyle = '#2f9e44'; ctx.beginPath(); ctx.arc(x, y - 6, 38, 0, Math.PI * 2); ctx.fill();
+  });
+  ctx.setLineDash([22, 16]);
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 8;
+  ctx.strokeRect(22, 22, size - 44, size - 44);
+  return c;
+}
+
+// chevrons for a conveyor belt (scrolled by animating the texture offset)
+export function beltCanvas() {
+  const c = makeCanvas(128);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#3a3d4a';
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.strokeStyle = '#ffd43b';
+  ctx.lineWidth = 14;
+  ctx.lineJoin = 'miter';
+  for (let i = 0; i < 2; i++) {
+    const x = 20 + i * 64;
+    ctx.beginPath(); ctx.moveTo(x, 20); ctx.lineTo(x + 28, 64); ctx.lineTo(x, 108); ctx.stroke();
+  }
+  return c;
+}
+
+// a deep-space knit: the usual stitches, then nebula clouds and stars
+// painted over the top so it glows like a little galaxy
+export function galaxyKnitCanvas(opts = {}) {
+  const c = knitCanvas({ size: 512, ...opts });
+  const ctx = c.getContext('2d');
+  const rand = mulberry32((opts.seed || 5) + 400);
+  ctx.globalCompositeOperation = 'lighter';
+  const hues = opts.nebula || ['rgba(255,90,200,0.22)', 'rgba(90,170,255,0.2)', 'rgba(160,100,255,0.22)'];
+  for (let i = 0; i < 9; i++) {
+    const x = rand() * 512, y = rand() * 512, r = 70 + rand() * 120;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, hues[i % hues.length]);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  const stars = opts.stars ?? 70;
+  for (let i = 0; i < stars; i++) {
+    const x = rand() * 512, y = rand() * 512, r = 0.8 + rand() * 2.4;
+    ctx.fillStyle = rand() > 0.7 ? '#ffe9a8' : '#ffffff';
+    ctx.globalAlpha = 0.65 + rand() * 0.35;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    if (r > 2.2) {
+      ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x - r * 2.6, y); ctx.lineTo(x + r * 2.6, y); ctx.moveTo(x, y - r * 2.6); ctx.lineTo(x, y + r * 2.6); ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+  return c;
+}
+
 export function skyTexture() {
   const c = makeCanvas(512);
   const ctx = c.getContext('2d');

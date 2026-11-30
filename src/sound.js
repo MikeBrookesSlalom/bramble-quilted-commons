@@ -7,6 +7,7 @@ export class Sound {
     this.musicGain = null;
     this.musicMuted = false;
     this.musicPlaying = false;
+    this.musicBpm = 112;
   }
 
   enable() {
@@ -59,6 +60,42 @@ export class Sound {
     this.note(f, 0.22, 'sine', 0.32);
     this.note(f * 2, 0.16, 'sine', 0.12, 0.02);
   }
+  /* ---- bazooka, boss and toy-world effects ---- */
+
+  noiseBurst(dur = 0.2, gain = 0.3, hp = 300, delay = 0) {
+    if (!this.ctx) return;
+    if (!this.noiseBuffer) {
+      const len = this.ctx.sampleRate * 0.1;
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      this.noiseBuffer = buf;
+    }
+    const t = this.ctx.currentTime + delay;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    src.loop = true;
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'highpass';
+    f.frequency.value = hp;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f); f.connect(g); g.connect(this.master);
+    src.start(t);
+    src.stop(t + dur + 0.05);
+  }
+  fire() { this.note(240, 0.22, 'sawtooth', 0.22, 0, 0.3); this.noiseBurst(0.18, 0.22, 600); }
+  boom() { this.note(110, 0.45, 'sine', 0.5, 0, 0.35); this.noiseBurst(0.35, 0.35, 120); }
+  bossHit() { this.note(420, 0.14, 'square', 0.2, 0, 0.5); this.note(210, 0.2, 'triangle', 0.3, 0.02, 0.6); }
+  stomp() { this.note(70, 0.6, 'sine', 0.7, 0, 0.5); this.noiseBurst(0.3, 0.3, 80); }
+  hurt() { this.note(360, 0.2, 'triangle', 0.3, 0, 0.55); this.note(260, 0.3, 'triangle', 0.25, 0.1, 0.6); }
+  pop() { this.noiseBurst(0.09, 0.3, 1800); this.note(900, 0.08, 'sine', 0.2, 0, 0.5); }
+  roar() { this.note(120, 0.9, 'sawtooth', 0.22, 0, 1.7); this.note(150, 0.9, 'square', 0.1, 0.05, 1.5); }
+  pickup() { [660, 880, 1175].forEach((f, i) => this.note(f, 0.18, 'square', 0.14, i * 0.07)); }
+  setMusicTempo(bpm) { this.musicBpm = bpm; }
+
   fanfare() {
     const melody = [523.25, 659.25, 783.99, 1046.5, 987.77, 1046.5];
     melody.forEach((f, i) => {
@@ -133,8 +170,6 @@ export class Sound {
       this.noiseBuffer = buf;
     }
 
-    const TEMPO = 112;
-    const STEP = 60 / TEMPO / 2; // eighth notes
 
     // four bars: C — Am — F — G, a classic, cheerful little loop
     const chords = [
@@ -170,7 +205,7 @@ export class Sound {
 
       step++;
       if (step >= 8) { step = 0; bar = (bar + 1) % chords.length; }
-      this.musicStepTimer = setTimeout(playStep, STEP * 1000);
+      this.musicStepTimer = setTimeout(playStep, (60 / this.musicBpm / 2) * 1000); // eighth notes
     };
     playStep();
   }

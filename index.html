@@ -265,6 +265,50 @@
   }
   #jumpBtn .arrow { font-size: 28px; line-height: 1; margin-bottom: 2px; }
   #jumpBtn.active { transform: translateY(3px); box-shadow: 0 2px 0 #d0728c; }
+
+  /* ---------- boss fight HUD ---------- */
+  #hearts { position: absolute; top: 74px; left: 16px; padding: 6px 14px; font-size: 24px; letter-spacing: 3px; display: none; }
+  #hearts.show { display: block; }
+  #bossBar { position: absolute; top: 66px; left: 50%; transform: translateX(-50%); width: min(460px, 70vw); display: none; text-align: center; }
+  #bossBar.show { display: block; }
+  #bossBar .name { font-weight: bold; font-size: 15px; letter-spacing: .08em; margin-bottom: 4px; color: #fff; text-shadow: 0 2px 0 rgba(60,40,20,.55); }
+  #bossBar .track { height: 18px; border-radius: 999px; background: rgba(60,40,30,.55); border: 3px solid #fff; box-shadow: 0 4px 12px rgba(40,30,20,.3); overflow: hidden; }
+  #bossBar .fill { height: 100%; width: 100%; background: linear-gradient(#ff8a5c, #e63946); transition: width .25s ease; }
+  #crosshair { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; display: none; pointer-events: none; opacity: .9; }
+  #crosshair.show { display: block; }
+  #crosshair::before { content: ""; position: absolute; inset: 0; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px rgba(230,57,70,.8), 0 0 10px rgba(0,0,0,.25); }
+  #crosshair::after { content: ""; position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #e63946; }
+  #fireBtn {
+    position: absolute; display: none; pointer-events: auto; touch-action: none; cursor: pointer;
+    right: max(24px, env(safe-area-inset-right)); bottom: max(140px, calc(env(safe-area-inset-bottom) + 126px));
+    width: 84px; height: 84px; border-radius: 50%;
+    align-items: center; justify-content: center; flex-direction: column;
+    background: linear-gradient(#ff9a7a, #e63946); border: 3px solid #fff8ef;
+    box-shadow: 0 5px 0 #a8262f, 0 12px 22px rgba(230,57,70,.4);
+    color: #fff; font-family: inherit; font-weight: bold; font-size: 12px; user-select: none;
+  }
+  #fireBtn.show { display: flex; }
+  #fireBtn .arrow { font-size: 28px; line-height: 1; margin-bottom: 2px; }
+  #fireBtn.active { transform: translateY(3px); box-shadow: 0 2px 0 #a8262f; }
+  body:not(.touch) #fireBtn { bottom: 70px; width: 70px; height: 70px; }
+
+  /* ---------- secret friend ---------- */
+  .tierHead.secretHead {
+    margin-top: 26px; opacity: 1; font-size: 16px; font-weight: bold;
+    background: linear-gradient(90deg, #5b3fd0, #7df9ff, #ff7ad9, #ffe066, #5b3fd0);
+    background-size: 220% 100%; -webkit-background-clip: text; background-clip: text;
+    -webkit-text-fill-color: transparent; color: transparent; animation: legendShimmer 4s linear infinite;
+  }
+  .charCard.secret { background: linear-gradient(#f3efff, #e4dcff); border: 2px solid #8f7fd0; box-shadow: 0 0 0 2px rgba(143,127,208,.25), 0 6px 22px rgba(125,249,255,.35); }
+  .charCard.secret.locked { background: linear-gradient(#ecebf3, #d9d7e6); box-shadow: none; }
+  .charCard.secret.locked .charSwatch { background: #5b5a74 !important; color: #fff; font-size: 34px; }
+  #reveal { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; z-index: 8;
+    background: radial-gradient(ellipse at center, rgba(40,20,110,.55), rgba(10,6,40,.88)); }
+  #reveal.show { display: flex; }
+  #reveal .card { padding: 30px 40px; text-align: center; max-width: min(520px, 92vw); background: linear-gradient(#fbf8ff, #e8e0ff); border: 3px solid #fff; box-shadow: 0 0 60px rgba(125,249,255,.7); }
+  #reveal h2 { margin: 6px 0; font-size: clamp(28px, 5vw, 40px); background: linear-gradient(90deg, #5b3fd0, #ff62c8, #4a8bff); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent; }
+  #reveal .big { font-size: 78px; line-height: 1.1; animation: revealBob 1.8s ease-in-out infinite; }
+  @keyframes revealBob { 50% { transform: translateY(-8px) rotate(6deg); } }
 </style>
 </head>
 <body>
@@ -280,11 +324,14 @@
   </div>
 
   <div id="toast" class="patch"></div>
+  <div id="hearts" class="patch"></div>
+  <div id="bossBar"><div class="name"></div><div class="track"><div class="fill"></div></div></div>
+  <div id="crosshair"></div>
 
   <div id="hint" class="patch">
     <span class="desktop-only">
       <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> wander &nbsp;·&nbsp;
-      <kbd>Space</kbd> hop (press again mid-air for a flutter) &nbsp;·&nbsp;
+      <kbd>Space</kbd> hop (press again mid-air for a flutter) &nbsp;·&nbsp; <kbd>F</kbd> fire (once you have the bazooka) &nbsp;·&nbsp;
       drag to look &nbsp;·&nbsp; <kbd>R</kbd> back to the last thimble
     </span>
     <span class="touch-only">
@@ -295,16 +342,30 @@
 
   <div id="win">
     <div class="card patch">
-      <h2>You found the Golden Thimble!</h2>
+      <h2 id="winhead">You found the Golden Thimble!</h2>
       <p id="winline">Bramble sits at the very top of the Quilted Commons.</p>
       <p id="wincount"></p>
       <p id="winearned" style="color:#c9973e; font-weight:bold;"></p>
-      <p style="opacity:.75; font-size:15px; margin-top:14px">The world stays open — go and explore the rest.</p>
+      <p id="winnote" style="opacity:.75; font-size:15px; margin-top:14px">The world stays open — go and explore the rest.</p>
       <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap; margin-top:16px;">
         <button id="keepgoing" class="again" style="pointer-events:auto; cursor:pointer; font-family:inherit; font-size:17px; color:#fff; background:linear-gradient(#8ec9a9,#6fb894); border:none; border-radius:999px; padding:11px 30px; box-shadow:0 5px 0 #55977a;">Keep exploring</button>
         <button id="winNextLevelBtn" class="again" style="display:none; pointer-events:auto; cursor:pointer; font-family:inherit; font-size:17px; color:#fff; background:linear-gradient(#8fa3e6, #5f74c9); border:none; border-radius:999px; padding:11px 30px; box-shadow:0 5px 0 #4a5aa0;">🌙 Level 2</button>
         <button id="winResetBtn" class="again" style="display:none; pointer-events:auto; cursor:pointer; font-family:inherit; font-size:17px; color:#fff; background:linear-gradient(#f0c069, #d9a03e); border:none; border-radius:999px; padding:11px 30px; box-shadow:0 5px 0 #b07f2a;">🔄 Start over</button>
         <button id="winShopBtn" class="again" style="pointer-events:auto; cursor:pointer; font-family:inherit; font-size:17px; color:#fff; background:linear-gradient(#f5a3b8, var(--thread)); border:none; border-radius:999px; padding:11px 30px; box-shadow:0 5px 0 #d0728c;">👗 Spend spools</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="reveal">
+    <div class="card">
+      <div style="letter-spacing:.2em; font-size:13px; opacity:.7">A SECRET FRIEND JOINS YOU</div>
+      <div class="big">🚀</div>
+      <h2>Astra the Space-Cat!</h2>
+      <p style="font-size:16px">A galaxy-knit coat, a glass helmet, a blazing jetpack and three little moons that follow you everywhere.</p>
+      <p style="font-size:15px; font-weight:bold; color:#5b3fd0">Bonus power: her hover lasts TWICE as long!</p>
+      <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap; margin-top:16px;">
+        <button id="revealWear" style="pointer-events:auto; cursor:pointer; font-family:inherit; font-size:17px; color:#fff; background:linear-gradient(#a98cff,#5b3fd0); border:none; border-radius:999px; padding:11px 30px; box-shadow:0 5px 0 #43309c;">Wear Astra!</button>
+        <button id="revealContinue" style="pointer-events:auto; cursor:pointer; font-family:inherit; font-size:17px; color:#fff; background:linear-gradient(#8ec9a9,#6fb894); border:none; border-radius:999px; padding:11px 30px; box-shadow:0 5px 0 #55977a;">Keep my friend</button>
       </div>
     </div>
   </div>
@@ -343,10 +404,15 @@
       <div class="tierHead legendHead">✨ Legendary friends ✨</div>
       <div class="tierNote">Rare, dazzling, and very much not shy — wings, auras and trails of sparkles.</div>
       <div id="legendGrid" class="shopGrid"></div>
+      <div class="tierHead secretHead">🌌 Secret friend 🌌</div>
+      <div class="tierNote">Not for sale — only a champion can earn this one.</div>
+      <div id="secretGrid" class="shopGrid"></div>
       <button id="shopClose" style="pointer-events:auto; cursor:pointer; margin-top:18px; font-family:inherit; font-size:16px; color:#fff; background:linear-gradient(#8ec9a9,#6fb894); border:none; border-radius:999px; padding:10px 28px; box-shadow:0 5px 0 #55977a;">Close</button>
     </div>
   </div>
 </div>
+
+<div id="fireBtn"><span class="arrow">🚀</span>fire</div>
 
 <div id="touchControls">
   <div id="joystickZone">

@@ -27,9 +27,35 @@ const ui = {
     setTimeout(() => { this.hintEl.style.opacity = '0'; }, 7000);
   },
 
-  win({ collected, total, earned, totalCurrency, levelName, hasNextLevel, nextLevelNumber, isFinal }) {
+  setHearts({ show, n }) {
+    const el = document.getElementById('hearts');
+    el.classList.toggle('show', !!show);
+    el.textContent = '❤️'.repeat(Math.max(0, n)) + '🤍'.repeat(Math.max(0, 3 - n));
+  },
+
+  setBoss({ show, name, frac }) {
+    const el = document.getElementById('bossBar');
+    el.classList.toggle('show', !!show);
+    if (!show) return;
+    el.querySelector('.name').textContent = name || '';
+    el.querySelector('.fill').style.width = `${Math.round((frac ?? 1) * 100)}%`;
+  },
+
+  // the bazooka crosshair and fire button only exist once you are armed
+  setArmed(on) {
+    document.getElementById('crosshair').classList.toggle('show', on);
+    document.getElementById('fireBtn').classList.toggle('show', on);
+  },
+
+  win({ collected, total, earned, totalCurrency, levelName, hasNextLevel, nextLevelNumber, isFinal, boss, secret }) {
     const name = findCharacter(getSelected()).name;
-    document.getElementById('winline').textContent = `${name} sits at the very top of ${levelName}.`;
+    document.getElementById('winhead').textContent = boss ? `${boss} is all wound down!` : 'You found the Golden Thimble!';
+    document.getElementById('winnote').textContent = boss
+      ? 'The toybox is yours — replay the fight any time, or go and explore.'
+      : 'The world stays open — go and explore the rest.';
+    document.getElementById('winline').textContent = boss
+      ? `${name} saved ${levelName}!`
+      : `${name} sits at the very top of ${levelName}.`;
     document.getElementById('wincount').textContent =
       collected >= total
         ? `And every single button — all ${total} of them. Perfect stitching!`
@@ -37,10 +63,14 @@ const ui = {
     document.getElementById('winearned').textContent = `You earned ${earned} 🧵 spools — ${totalCurrency} saved up.`;
     const nextBtn = document.getElementById('winNextLevelBtn');
     nextBtn.style.display = hasNextLevel ? '' : 'none';
-    nextBtn.textContent = `${nextLevelNumber === 3 ? '🍂' : '🌙'} Level ${nextLevelNumber}`;
+    nextBtn.textContent = `${{ 2: '🌙', 3: '🍂', 4: '🧸' }[nextLevelNumber] || '⭐'} Level ${nextLevelNumber}`;
     document.getElementById('winResetBtn').style.display = isFinal ? '' : 'none';
-    this.winEl.classList.add('show');
     renderCurrencyBadge();
+    if (secret) {
+      document.getElementById('reveal').classList.add('show');
+      return;
+    }
+    this.winEl.classList.add('show');
   },
 };
 
@@ -69,6 +99,7 @@ function renderShop() {
   const grids = {
     everyday: document.getElementById('shopGrid'),
     legendary: document.getElementById('legendGrid'),
+    secret: document.getElementById('secretGrid'),
   };
   Object.values(grids).forEach((g) => { g.innerHTML = ''; });
 
@@ -76,31 +107,36 @@ function renderShop() {
     const owned = unlocked.includes(c.id);
     const isSelected = selected === c.id;
     const legendary = c.tier === 'legendary';
+    const secret = c.tier === 'secret';
+    const locked = secret && !owned;
     const card = document.createElement('div');
-    card.className = 'charCard' + (legendary ? ' legendary' : '') + (isSelected ? ' selected' : '');
+    card.className = 'charCard' + (legendary ? ' legendary' : '') + (secret ? ' secret' : '') + (locked ? ' locked' : '') + (isSelected ? ' selected' : '');
 
     const swatch = document.createElement('div');
     swatch.className = 'charSwatch';
-    swatch.style.background = legendary
+    swatch.style.background = (legendary || secret)
       ? `radial-gradient(circle at 35% 30%, #fff, ${c.swatch[0]} 25%, ${c.swatch[1]} 80%)`
       : `linear-gradient(135deg, ${c.swatch[0]}, ${c.swatch[1]})`;
-    if (c.emoji) swatch.textContent = c.emoji;
+    swatch.textContent = locked ? '❓' : (c.emoji || '');
     card.appendChild(swatch);
 
     const name = document.createElement('div');
     name.className = 'charName';
-    name.textContent = c.name;
+    name.textContent = locked ? '???' : c.name;
     card.appendChild(name);
 
     const blurb = document.createElement('div');
     blurb.className = 'charBlurb';
-    blurb.textContent = c.blurb;
+    blurb.textContent = locked ? (c.unlockHint || 'A mystery…') : c.blurb;
     card.appendChild(blurb);
 
     const btn = document.createElement('button');
     btn.className = 'charBtn';
     if (isSelected) {
       btn.textContent = 'Selected';
+      btn.disabled = true;
+    } else if (locked) {
+      btn.textContent = '🔒 Locked';
       btn.disabled = true;
     } else if (owned) {
       btn.textContent = 'Wear';
@@ -123,7 +159,7 @@ function renderShop() {
       });
     }
     card.appendChild(btn);
-    grids[legendary ? 'legendary' : 'everyday'].appendChild(card);
+    grids[secret ? 'secret' : legendary ? 'legendary' : 'everyday'].appendChild(card);
   });
 }
 
@@ -174,6 +210,29 @@ document.getElementById('winResetBtn').addEventListener('click', () => {
   game.loadLevel(1);
   ui.toast('Back to The Quilted Commons — your spools are safe!');
 });
+
+function closeReveal() {
+  document.getElementById('reveal').classList.remove('show');
+  document.getElementById('win').classList.add('show');
+}
+document.getElementById('revealWear').addEventListener('click', () => {
+  setSelected('astra');
+  game.setSkin('astra');
+  closeReveal();
+});
+document.getElementById('revealContinue').addEventListener('click', closeReveal);
+
+// the rocket button works with a mouse click as well as a finger
+const fireBtn = document.getElementById('fireBtn');
+fireBtn.addEventListener('pointerdown', (e) => {
+  try { fireBtn.setPointerCapture(e.pointerId); } catch {}
+  fireBtn.classList.add('active');
+  game.pressFire();
+  e.preventDefault();
+});
+['pointerup', 'pointercancel', 'pointerleave'].forEach((evt) =>
+  fireBtn.addEventListener(evt, () => fireBtn.classList.remove('active'))
+);
 
 document.getElementById('respawnBtn').addEventListener('click', () => game.respawn());
 

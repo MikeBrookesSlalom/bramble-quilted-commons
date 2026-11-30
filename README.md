@@ -26,9 +26,20 @@ hop a curving pumpkin patch, spiral up the trunk on fungus shelves, swinging
 acorns and big drifting leaves, bounce off leaf piles, and fight real
 gusts of wind (which nudge you mid-air, more the higher you climb) on the
 way to a leaf-pile launch into the canopy and the Golden Acorn at the crown.
-It pays the most spools of all, and finishing it offers the choice to start
-the whole game over — your spool balance and unlocked characters are never
-reset.
+Finishing it opens a fourth level, **The Grand Toybox** — a giant playroom
+floor (crayons, dominoes, toy soldiers) with its own kind of course: hop
+alphabet-block stairs, ride a toy train across a gap, bounce along a
+xylophone, get fired from a jack-in-the-box, fight your way along conveyor
+belts that carry you, and pick up the **toy bazooka** from the prize counter
+(pop balloons to practise). Yo-yo lifts take you to the lid of a giant toy
+chest, where **Baron Von Wind-Up**, a tin robot with a brass key in his back,
+wakes up. He throws bouncy balls and stomps shockwaves you have to jump, and
+gets faster at two-thirds and one-third health. You have three hearts; get
+knocked out and you restart at the arena door, but he doesn't heal past the
+phase you reached. Twelve foam rockets and his key stops turning — and a
+secret friend joins you (see below). Finishing level 4 pays the most spools
+of all and offers the choice to start the whole game over — your spool
+balance and unlocked characters are never reset.
 
 Finish a run and you earn spools of thread — spend them in the Yarn Shop
 (the 👗 button) to unlock new knitted friends, each a genuinely different
@@ -43,6 +54,8 @@ trail of embers), **Stardust** (a unicorn with a glowing spiral horn, rainbow
 mane and tail, and a trail of rainbow stars) and **Solara** (a phoenix with
 feathered flame wings, a tail fan, a crown of fire and a blaze of sparks).
 Whoever you're wearing remembers itself between sessions.
+
+And one **secret** friend that can't be bought: beat the Toybox boss to meet **Astra**, a space-cat in a glass helmet with a galaxy-knit coat, a blazing jetpack, three orbiting moons, and a hover that lasts twice as long. Until then she shows as a locked "???" card in the shop.
 
 Standing still for a couple of seconds sets off a little gesture — a
 curious look around, a big stretch, a happy wiggle — and any input
@@ -71,6 +84,7 @@ To stop playing, close the Terminal window that opened alongside it.
 | mouse drag (or move, once the pointer is locked) | look around |
 | scroll wheel | zoom the camera in and out |
 | `R` | return to the last thimble checkpoint |
+| `F` or `Enter` (🚀 button on touch) | fire the toy bazooka, once you've picked it up in level 4 |
 
 Fall off? You reappear at the last silver thimble you touched. There's no
 penalty and no timer.
@@ -102,9 +116,11 @@ works with no internet connection). No build step, no dependencies to install.
 | `src/bear.js` | builds the knitted character out of lumpy spheres, parameterized by a "skin" (colours + ear shape), and animates it — walking, jumping, hovering, idle gestures |
 | `src/characters.js` | the roster, in two tiers — everyday friends and legendary ones — each a species plus yarn colours and (for legendaries) a glow and particle trail |
 | `src/progress.js` | localStorage-backed currency, unlocks and the selected character |
-| `src/level.js` | all three worlds: platforms, props, collectibles and checkpoints |
+| `src/level.js` | all four worlds: platforms, props, collectibles and checkpoints |
 | `src/leaves.js` | the field of tumbling autumn leaves that follows you through level 3 |
 | `src/game.js` | movement, collision, camera, the game loop, and switching between levels |
+| `src/weapon.js` | the toy bazooka: foam rockets with camera-heading aim and generous aim-assist |
+| `src/boss.js` | Baron Von Wind-Up — the tin robot, his attacks, phases and break-apart defeat |
 | `src/particles.js` | puffs of lint, sparkles and confetti scraps |
 | `src/sound.js` | a small soft synth for hops, boings, the fanfare, and a generative ambient soundtrack |
 

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   knitCanvas, feltCanvas, weaveCanvas, quiltCanvas, threadCanvas,
-  fabricMaterial, makeTexture,
+  fabricMaterial, makeTexture, blockCanvas, playmatCanvas, beltCanvas,
 } from './textures.js';
 import { leafShape } from './leaves.js';
 
@@ -28,7 +28,14 @@ export class World {
     this.geo = {};
     this.route = [];   // the intended path, recorded by levels that want automated route tests
     this.wind = null;  // set by levels with gusty air
-    if (levelNumber === 3) {
+    this.targets = [];   // balloons and other things worth shooting
+    this.gear = [];      // pick-ups like the toy bazooka
+    this.belts = [];     // conveyor belt textures to scroll
+    this.arena = null;   // boss arena description, if this level has a boss
+    if (levelNumber === 4) {
+      this.mat = this.buildMaterialsLevel4();
+      this.buildLevel4();
+    } else if (levelNumber === 3) {
       this.mat = this.buildMaterialsLevel3();
       this.buildLevel3();
     } else if (levelNumber === 2) {
@@ -159,6 +166,12 @@ export class World {
       m.delta.subVectors(m.col.pos, prev);
     }
     for (const s of this.spinners) s.rotation.y += s.userData.spin;
+    for (const b of this.belts) b.tex.offset.x = -(b.speed * t) / 1.92;
+    for (const tg of this.targets) {
+      // balloons bob on their strings, and a popped one floats back after a while
+      if (tg.popped && t > tg.respawnAt) { tg.popped = false; tg.group.visible = true; tg.group.scale.setScalar(1); }
+      if (!tg.popped) tg.group.position.y = tg.home.y + Math.sin(t * 1.3 + tg.phase) * 0.35;
+    }
   }
 
   /* ---------------- decorative props ---------------- */
@@ -1440,6 +1453,430 @@ export class World {
         amp: 1.6 + Math.random() * 1.8, speed: 0.1 + Math.random() * 0.1,
         phase: Math.random() * 6, delta: new THREE.Vector3(),
       });
+    }
+  }
+
+
+  buildMaterialsLevel4() {
+    const plastic = (hex, rough = 0.38) => new THREE.MeshStandardMaterial({ color: hex, roughness: rough, metalness: 0.04 });
+    return {
+      quilt: new THREE.MeshStandardMaterial({ map: makeTexture(playmatCanvas(), 1), roughness: 0.95 }),
+      quiltSide: fabricMaterial(weaveCanvas({ color: '#c88a4a', seed: 301 }), { repeat: 3, bump: 0.3 }),
+      wood: new THREE.MeshStandardMaterial({ color: 0xb9793a, roughness: 0.8 }),
+      woodDark: new THREE.MeshStandardMaterial({ color: 0x7a4a24, roughness: 0.85 }),
+      metal: new THREE.MeshStandardMaterial({ color: 0xe8ecf4, roughness: 0.28, metalness: 0.55 }),
+      gold: new THREE.MeshStandardMaterial({ color: 0xf0c04a, roughness: 0.3, metalness: 0.6, emissive: 0x6b4a05, emissiveIntensity: 0.3 }),
+      stuffing: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }),
+      pinkYarn: plastic(0xff6b9d),
+      feltPink: plastic(0xff6b9d), feltMint: plastic(0x69db7c), feltButter: plastic(0xffd43b),
+      feltLilac: plastic(0x9775fa), feltSky: plastic(0x4dabf7), feltCoral: plastic(0xff922b),
+      feltCream: plastic(0xfff3d6), feltMoss: plastic(0x2f9e44),
+      red: plastic(0xe63946), blue: plastic(0x2f80ed), yellow: plastic(0xffd23f), green: plastic(0x3ccf6e),
+      orange: plastic(0xff922b), purple: plastic(0x9775fa), dark: plastic(0x2b2d3a, 0.6), rubber: plastic(0x2b2d3a, 0.95),
+      white: plastic(0xffffff, 0.4), glass: new THREE.MeshStandardMaterial({ color: 0x8fd3ff, transparent: true, opacity: 0.6, roughness: 0.1, metalness: 0.1 }),
+    };
+  }
+
+  /* ================= level 4: The Grand Toybox ================= */
+  /* A playroom floor and a very big toy chest. Nothing here is a straight
+     line or a spiral: you hop ABC blocks, ride a toy train across a gap,
+     bounce along a xylophone, get fired out of a jack-in-the-box, fight
+     your way along conveyor belts, collect a toy bazooka, take yo-yo
+     lifts to the lid of the toy chest — and face Baron Von Wind-Up. */
+
+  buildLevel4() {
+    const M = this.mat;
+    const route = (name, kind, col, x, y, z, r, extra = {}) => this.route.push({ name, kind, col, x, y, z, r, ...extra });
+    this.targets = [];
+    this.gear = [];
+    this.belts = [];
+    const dummy = new THREE.Object3D();
+    const std = (c, r = 0.4) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
+    const add = (...m) => m.forEach((x) => { x.castShadow = true; this.group.add(x); });
+
+    /* --- 1. the playroom floor --- */
+    const island = this.addCyl(0, 0, -2, 15, 3, M.quilt, { seg: 56 });
+    island.mesh.material = [M.quiltSide, M.quilt, M.quiltSide];
+    island.mesh.geometry = new THREE.CylinderGeometry(15, 14.2, 3, 56);
+    const skirt = new THREE.Mesh(new THREE.TorusGeometry(14.9, 0.5, 10, 60), M.wood);
+    skirt.rotation.x = Math.PI / 2;
+    skirt.position.set(0, -0.2, -2);
+    this.group.add(skirt);
+
+    // crayons lying about
+    const crayonCols = [0xe63946, 0xff922b, 0xffd23f, 0x3ccf6e, 0x2f80ed, 0x9775fa, 0xff6b9d];
+    for (let i = 0; i < 12; i++) {
+      const a = Math.random() * Math.PI * 2, r = 5 + Math.random() * 8.5;
+      const x = Math.cos(a) * r, z = -2 + Math.sin(a) * r;
+      if (Math.abs(x) < 3 && z > -3) continue;
+      const c = crayonCols[i % crayonCols.length];
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 2.2, 12), std(c, 0.6));
+      body.rotation.z = Math.PI / 2;
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.5, 12), std(c, 0.6));
+      tip.rotation.z = -Math.PI / 2;
+      tip.position.x = 1.35;
+      const wrap = new THREE.Mesh(new THREE.CylinderGeometry(0.235, 0.235, 0.9, 12), M.white);
+      wrap.rotation.z = Math.PI / 2;
+      g.add(body, tip, wrap);
+      g.position.set(x, 0.24, z);
+      g.rotation.y = Math.random() * 6;
+      g.traverse((m) => { if (m.isMesh) m.castShadow = true; });
+      this.group.add(g);
+    }
+    // beach balls and marbles
+    const stripes = document.createElement('canvas');
+    stripes.width = stripes.height = 128;
+    const sctx = stripes.getContext('2d');
+    ['#e63946', '#fff', '#2f80ed', '#fff', '#ffd23f', '#fff'].forEach((c, i) => { sctx.fillStyle = c; sctx.fillRect(i * 21.4, 0, 21.4, 128); });
+    const ballMat = new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(stripes), roughness: 0.5 });
+    for (const [bx, bz, br] of [[-9.5, -9, 1.5], [10, -6, 1.2], [-11, 2, 1.0]]) {
+      const b = new THREE.Mesh(new THREE.SphereGeometry(br, 20, 14), ballMat);
+      b.position.set(bx, br, bz);
+      add(b);
+    }
+    for (let i = 0; i < 9; i++) {
+      const mm = new THREE.Mesh(new THREE.SphereGeometry(0.35, 12, 10), std([0x4dabf7, 0xff6b9d, 0x69db7c, 0xffd43b][i % 4], 0.1));
+      mm.position.set(-8 + Math.random() * 16, 0.35, -9 + Math.random() * 20);
+      if (Math.abs(mm.position.x) < 3 && mm.position.z > -3) continue;
+      add(mm);
+    }
+    // a pile of big building bricks with studs
+    for (const [bx, by, bz, bw, bd, bc] of [[-8.5, 0.6, -5, 3.2, 1.6, 0xe63946], [-8.2, 1.8, -5.1, 3.2, 1.6, 0x2f80ed], [-8.8, 3.0, -4.9, 3.2, 1.6, 0xffd23f]]) {
+      const br = new THREE.Mesh(new THREE.BoxGeometry(bw, 1.2, bd), std(bc));
+      br.position.set(bx, by, bz);
+      add(br);
+      for (let sx = -1; sx <= 1; sx += 2) for (let sz = -0.5; sz <= 0.5; sz += 1) {
+        const stud = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.2, 12), std(bc));
+        stud.position.set(bx + sx * 0.8, by + 0.7, bz + sz * 0.8 * (bd / 1.6));
+        add(stud);
+      }
+    }
+    // toy soldiers on parade
+    for (let i = 0; i < 6; i++) {
+      const sx = 5.5 + i * 0.9, sz = 6.5;
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 1.0, 10), std(0x2f9e44));
+      body.position.set(sx, 0.5, sz);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), std(0xffd6b0));
+      head.position.set(sx, 1.2, sz);
+      const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.34, 10), std(0x2b2d3a));
+      hat.position.set(sx, 1.55, sz);
+      add(body, head, hat);
+    }
+    // a little row of dominoes
+    for (let i = 0; i < 12; i++) {
+      const d = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.3, 0.8), i % 2 ? M.white : M.red);
+      const a = i * 0.16;
+      d.position.set(-10 + Math.cos(a) * 3 - 1, 0.65, 7 - i * 0.42);
+      d.rotation.y = -0.2;
+      d.rotation.z = (i > 8 ? (i - 8) * 0.18 : 0);
+      add(d);
+    }
+    // two toy cars
+    for (const [cx, cz, cc] of [[9, 5, 0xe63946], [-6, 9, 0x2f80ed]]) {
+      const car = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.7, 1.2), std(cc));
+      body.position.y = 0.55;
+      const cab = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.6, 1.0), std(0xffffff));
+      cab.position.set(-0.1, 1.1, 0);
+      car.add(body, cab);
+      for (const wx of [-0.8, 0.8]) for (const wz of [-0.65, 0.65]) {
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.25, 12), M.dark);
+        w.rotation.x = Math.PI / 2;
+        w.position.set(wx, 0.32, wz);
+        car.add(w);
+      }
+      car.position.set(cx, 0, cz);
+      car.rotation.y = Math.random() * 6;
+      car.traverse((m) => { if (m.isMesh) m.castShadow = true; });
+      this.group.add(car);
+    }
+    this.addCheckpoint(2.8, 0, 4, 'The Playroom Floor').active = true;
+    this.addCollectible(-4, 1.4, 4.5);
+    this.addCollectible(8, 1.4, -8);
+    this.addCollectible(-6.5, 1.4, -10);
+
+    /* --- 2. alphabet block stairs --- */
+    const blockMat = (letter, hex) => new THREE.MeshStandardMaterial({ map: makeTexture(blockCanvas(letter, hex), 1), roughness: 0.45 });
+    const stairs = [[-1.5, 1.0, -13, 'A', '#e63946'], [1.8, 2.0, -16.3, 'B', '#2f80ed'], [-1.5, 3.0, -19.6, 'C', '#f2b705'], [1.8, 4.0, -22.9, 'D', '#2fb35a']];
+    stairs.forEach(([x, y, z, L, hex], i) => {
+      const c = this.addBox(x, y, z, 3.4, 3.4, 3.4, blockMat(L, hex));
+      route(`block ${L}`, 'static', c, x, y, z, 1.7);
+    });
+    this.addCollectible(1.8, 3.35, -16.3);
+    this.addCollectible(1.8, 5.35, -22.9);
+
+    const station = (x, y, z, mat, label, cpx, cpz, name) => {
+      const c = this.addBox(x, y, z, 5, 1.0, 5, mat);
+      const rim = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.12, 5.2), M.white);
+      rim.position.y = 0.5;
+      c.mesh.add(rim);
+      if (label) this.addCheckpoint(cpx, y, cpz, label);
+      route(name, 'static', c, x, y, z, 2.5);
+      return c;
+    };
+    station(2.0, 4.0, -27.2, M.blue, 'Block Stairs', 1.0, -27.8, 'station 1');
+
+    /* --- 3. the toy train: board it and ride --- */
+    const trackY = 3.15;
+    for (const dz of [-1.1, 1.1]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(21, 0.16, 0.3), M.metal);
+      rail.position.set(13.4, trackY, -27.2 + dz);
+      this.group.add(rail);
+    }
+    for (let i = 0; i < 24; i++) {
+      const sl = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.18, 3.2), M.woodDark);
+      sl.position.set(3.3 + i * 0.88, trackY - 0.16, -27.2);
+      this.group.add(sl);
+    }
+    const car = this.addBox(13, 4.0, -27.2, 4.6, 0.8, 3.4, M.red, { move: { axis: 'x', amp: 5.0, speed: 0.38, phase: 0 } });
+    for (const dz of [-1.65, 1.65]) {
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.3, 0.14), M.yellow);
+      wall.position.set(0, 0.5, dz);
+      car.mesh.add(wall);
+    }
+    for (const wx of [-1.4, 1.4]) for (const wz of [-1.3, 1.3]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.3, 14), M.dark);
+      w.rotation.x = Math.PI / 2;
+      w.position.set(wx, -0.5, wz * 1.2);
+      car.mesh.add(w);
+    }
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), new THREE.MeshStandardMaterial({ color: 0xffe066, emissive: 0xffd23f, emissiveIntensity: 0.9 }));
+    lamp.position.set(2.3, 0.1, 0);
+    car.mesh.add(lamp);
+    route('train', 'mover', car, 13, 4.0, -27.2, 2.3, { live: true });
+    this.addCollectible(13, 5.5, -27.2);
+    station(24.0, 4.0, -27.2, M.green, 'Toy Train', 23.0, -27.9, 'station 2');
+
+    /* --- 4. the xylophone bridge --- */
+    const barCols = [M.red, M.orange, M.yellow, M.green, M.blue, M.purple];
+    for (let i = 0; i < 6; i++) {
+      const z = -31.8 - 3.5 * i, y = 4.3 + 0.6 * i, len = 6.2 - 0.5 * i, cx = 24 + (i % 2 ? 1.3 : -1.3);
+      const c = this.addBox(cx, y, z, len, 0.5, 2.0, barCols[i], { move: { axis: 'y', amp: 0.3, speed: 1.1, phase: i * 0.9 } });
+      for (const sx of [-1, 1]) {
+        const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.08, 10), M.gold);
+        screw.position.set(sx * (len / 2 - 0.45), 0.27, 0);
+        c.mesh.add(screw);
+      }
+      route(`bar ${i + 1}`, 'mover', c, cx, y, z, len / 2, { live: true });
+    }
+    this.addCollectible(22.7, 6.9, -38.8);
+    this.addCollectible(22.7, 8.1, -45.8);
+
+    /* --- 5. the jack-in-the-box launcher --- */
+    const j1 = this.addBox(24, 7.6, -55.0, 6, 1.0, 8, M.yellow);
+    const j1rim = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.12, 8.2), M.white);
+    j1rim.position.y = 0.5;
+    j1.mesh.add(j1rim);
+    this.addCheckpoint(21.9, 7.6, -53.2, 'The Xylophone');
+    route('J1', 'static', j1, 24, 7.6, -55.0, 3);
+    this.addCollectible(26, 9.0, -52.5);
+    const jackPad = this.addCyl(24, 7.9, -57.2, 1.3, 0.6, M.red, { bounce: 21.5, seg: 22 });
+    const jack = new THREE.Group();
+    for (let i = 0; i < 4; i++) {
+      const coil = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.07, 6, 16), M.metal);
+      coil.rotation.x = Math.PI / 2;
+      coil.position.y = 0.12 + i * 0.16;
+      jack.add(coil);
+    }
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.62, 16, 12), M.feltCream);
+    head.position.y = 1.2;
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), M.red);
+    nose.position.set(0, 1.2, 0.6);
+    const hatJ = new THREE.Mesh(new THREE.ConeGeometry(0.46, 0.8, 12), M.green);
+    hatJ.position.y = 1.95;
+    jack.add(head, nose, hatJ);
+    jack.position.set(24, 7.9, -57.2);
+    jack.traverse((m) => { if (m.isMesh) m.castShadow = true; });
+    this.group.add(jack);
+    jackPad.padCoil = jack;
+    for (const [wx, wz, ww, wd] of [[0, 2.0, 4.4, 0.25], [0, -2.0, 4.4, 0.25], [2.0, 0, 0.25, 4.0], [-2.0, 0, 0.25, 4.0]]) {
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(ww, 1.3, wd), M.purple);
+      wall.position.set(24 + wx, 8.25, -57.2 + wz);
+      add(wall);
+    }
+    route('jack-in-the-box', 'bounce', jackPad, 24, 7.9, -57.2, 1.3, { bounce: 21.5 });
+
+    const h1 = this.addBox(19.5, 14.6, -59.5, 5, 1.0, 5, M.purple);
+    const h1rim = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.12, 5.2), M.white);
+    h1rim.position.y = 0.5;
+    h1.mesh.add(h1rim);
+    this.addCheckpoint(19.0, 14.6, -60.4, 'Jack-in-the-Box');
+    route('H1', 'static', h1, 19.5, 14.6, -59.5, 2.5);
+
+    /* --- 6. the conveyor belts (they carry you!) --- */
+    const belt = (name, x, y, vx) => {
+      const c = this.addBox(x, y, -59.5, 5, 0.6, 3.6, M.rubber);
+      c.conveyor = { x: vx, z: 0 };
+      const tex = makeTexture(beltCanvas(), 1);
+      tex.repeat.set(2.5, 1.8);
+      const top = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 3.4), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8 }));
+      top.rotation.x = -Math.PI / 2;
+      top.rotation.z = vx < 0 ? Math.PI : 0;
+      top.position.y = 0.31;
+      c.mesh.add(top);
+      for (const sz of [-1.8, 1.8]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.4, 0.18), M.yellow);
+        rail.position.set(0, 0.25, sz);
+        c.mesh.add(rail);
+      }
+      for (const sx of [-2.5, 2.5]) {
+        const roller = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 3.6, 12), M.metal);
+        roller.rotation.x = Math.PI / 2;
+        roller.position.set(sx, 0, 0);
+        c.mesh.add(roller);
+      }
+      this.belts.push({ tex, speed: Math.abs(vx) });
+      route(name, 'conveyor', c, x, y, -59.5, 2.5, { vx });
+      return c;
+    };
+    belt('belt A', 13.5, 14.6, 3.0);
+    belt('belt B', 8.0, 15.2, -4.0);
+    belt('belt C', 2.5, 15.8, 3.0);
+    this.addCollectible(8, 16.6, -59.5);
+
+    /* --- 7. the prize counter: pick up the toy bazooka --- */
+    const d = this.addBox(-4.5, 16.4, -59.5, 7, 1.0, 6, M.orange);
+    const drim = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.12, 6.2), M.white);
+    drim.position.y = 0.5;
+    d.mesh.add(drim);
+    this.addCheckpoint(-4.5, 16.4, -58.0, 'The Prize Counter');
+    route('prize counter', 'static', d, -4.5, 16.4, -59.5, 3);
+    this.addCollectible(-7.5, 17.8, -57.5);
+
+    // the bazooka itself, floating on a little podium, with a sign
+    const gearG = new THREE.Group();
+    const gStd = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.4 });
+    const gTube = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 1.9, 16), gStd(0xe63946));
+    gTube.rotation.z = Math.PI / 2;
+    const gFlare = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.24, 0.45, 16), gStd(0xffd43b));
+    gFlare.rotation.z = -Math.PI / 2;
+    gFlare.position.x = 1.15;
+    for (const gx of [-0.5, 0.1, 0.65]) {
+      const gb = new THREE.Mesh(new THREE.TorusGeometry(0.235, 0.045, 8, 18), gStd(0xffd43b));
+      gb.rotation.y = Math.PI / 2;
+      gb.position.x = gx;
+      gearG.add(gb);
+    }
+    const gGrip = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.45, 0.2), gStd(0x3a3d4a));
+    gGrip.position.set(-0.1, -0.4, 0);
+    gearG.add(gTube, gFlare, gGrip);
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.05, 8, 40), new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.7 }));
+    halo.rotation.x = Math.PI / 2;
+    gearG.add(halo);
+    gearG.position.set(-6.8, 18.3, -61.0);
+    this.group.add(gearG);
+    this.gear.push({ type: 'bazooka', group: gearG, pos: new THREE.Vector3(-6.8, 18.3, -61.0), taken: false });
+    const signC = document.createElement('canvas');
+    signC.width = 512; signC.height = 256;
+    const sg = signC.getContext('2d');
+    sg.fillStyle = '#ffd23f'; sg.fillRect(0, 0, 512, 256);
+    sg.strokeStyle = '#e63946'; sg.lineWidth = 14; sg.strokeRect(8, 8, 496, 240);
+    sg.fillStyle = '#2b2d3a'; sg.textAlign = 'center';
+    sg.font = 'bold 64px "Chalkboard SE", "Comic Sans MS", sans-serif'; sg.fillText('PRIZE COUNTER', 256, 100);
+    sg.fillStyle = '#e63946'; sg.font = 'bold 56px "Chalkboard SE", "Comic Sans MS", sans-serif'; sg.fillText('TOY BAZOOKA!', 256, 175);
+    sg.fillStyle = '#2b2d3a'; sg.font = 'bold 34px sans-serif'; sg.fillText('★  pop the balloons  ★', 256, 226);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 1.8), new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(signC), roughness: 0.7, side: THREE.DoubleSide }));
+    sign.position.set(-2.2, 19.4, -62.4);
+    sign.rotation.y = 0.25;
+    const signPost = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 3.0, 8), M.wood);
+    signPost.position.set(-2.2, 17.9, -62.4);
+    add(sign, signPost);
+
+    // balloons to practise on
+    const balloonCols = [0xe63946, 0x2f80ed, 0xffd23f, 0x3ccf6e, 0xff6b9d, 0x9775fa];
+    [[-8.5, 21.5, -58.0], [-6, 23.0, -63.0], [-2.8, 21.8, -57.0], [-0.8, 23.4, -61.5], [-9.5, 23.8, -62.0], [-4.5, 25.0, -60.0]].forEach(([bx, by, bz], i) => {
+      const g = new THREE.Group();
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.9, 16, 14), std(balloonCols[i % balloonCols.length], 0.25));
+      b.scale.set(1, 1.18, 1);
+      const knot = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.3, 8), std(balloonCols[i % balloonCols.length], 0.25));
+      knot.rotation.x = Math.PI;
+      knot.position.y = -1.1;
+      const string = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 3.4, 4), M.white);
+      string.position.y = -2.9;
+      g.add(b, knot, string);
+      g.position.set(bx, by, bz);
+      g.traverse((m) => { if (m.isMesh) m.castShadow = true; });
+      this.group.add(g);
+      this.targets.push({ group: g, home: new THREE.Vector3(bx, by, bz), r: 1.05, popped: false, respawnAt: 0, phase: i * 1.3 });
+    });
+
+    /* --- 8. yo-yo lifts up to the toy chest lid --- */
+    const yoyo = (name, x, y, z, ph) => {
+      const c = this.addCyl(x, y, z, 1.7, 0.5, M.yellow, { rBottom: 1.5, seg: 28, move: { axis: 'y', amp: 1.3, speed: 0.7, phase: ph } });
+      const lower = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.7, 0.4, 28), M.red);
+      lower.position.y = -0.62;
+      const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.55, 12), M.metal);
+      axle.position.y = -0.3;
+      const str = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.4, 5), M.white);
+      str.position.y = 1.6;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.07, 6, 24), M.white);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 0.27;
+      c.mesh.add(lower, axle, str, ring);
+      route(name, 'mover', c, x, y, z, 1.7, { live: true });
+      return c;
+    };
+    yoyo('yo-yo 1', -4.5, 17.6, -65.5, 0);
+    yoyo('yo-yo 2', -4.5, 19.9, -71.0, 2.0);
+    this.addCollectible(-4.5, 20.0, -65.5);
+
+    /* --- 9. the boss arena: the lid of a giant toy chest --- */
+    const AC = { x: -4.5, z: -90 }, floorY = 21.5;
+    const lid = this.addCyl(AC.x, floorY, AC.z, 16, 2.2, M.red, { seg: 64, rBottom: 15.4 });
+    this.arena = { center: { x: AC.x, z: AC.z }, radius: 16, floorY, bossHome: { x: AC.x, z: AC.z - 10 } };
+    for (const [rr, col] of [[3.5, M.yellow], [8.5, M.blue], [13.5, M.yellow]]) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.16, 6, 64), col);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(AC.x, floorY + 0.03, AC.z);
+      this.group.add(ring);
+    }
+    const lidRim = new THREE.Mesh(new THREE.TorusGeometry(16, 0.35, 10, 72), M.gold);
+    lidRim.rotation.x = Math.PI / 2;
+    lidRim.position.set(AC.x, floorY, AC.z);
+    this.group.add(lidRim);
+    // a wall of toy blocks all the way round (with a gap at the entrance)
+    const wallLetters = ['T', 'O', 'Y', 'S', 'F', 'U', 'N'];
+    const wallCols = ['#e63946', '#2f80ed', '#f2b705', '#2fb35a', '#9775fa', '#ff922b'];
+    const wallMats = wallLetters.map((L, i) => blockMat(L, wallCols[i % wallCols.length]));
+    const blocks = 34;
+    for (let i = 0; i < blocks; i++) {
+      const a = (i / blocks) * Math.PI * 2;
+      if (Math.abs(Math.atan2(Math.sin(a), -Math.cos(a)) - 0) > 100) continue;
+      // keep the south side (toward the entrance at +z) open
+      const toEntrance = Math.abs(((a - Math.PI / 2 + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+      if (Math.abs(Math.sin(a) - 1) < 0.07) continue;
+      const b = new THREE.Mesh(new THREE.BoxGeometry(2.0, 2.0, 2.0), wallMats[i % wallMats.length]);
+      b.position.set(AC.x + Math.cos(a) * 16.8, floorY + 1.0, AC.z + Math.sin(a) * 16.8);
+      b.rotation.y = -a + (i % 3) * 0.1;
+      add(b);
+    }
+    for (const hx of [-5, 5]) {
+      const hinge = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.2, 0.8), M.gold);
+      hinge.position.set(AC.x + hx, floorY + 1.2, AC.z - 17.6);
+      add(hinge);
+    }
+    this.addCheckpoint(AC.x, floorY, AC.z + 13, 'The Boss Arena');
+    this.addCollectible(AC.x - 12, floorY + 1.35, AC.z + 10);
+    this.addCollectible(AC.x + 12, floorY + 1.35, AC.z + 10);
+    route('arena entry', 'static', lid, AC.x, floorY, AC.z + 13, 3);
+    this.goal = null;   // this level ends by defeating the boss, not touching a prize
+
+    /* --- 10. a toy-box sky: giant blocks and balloons drifting by --- */
+    const sky = [[-34, 12, -20], [40, 18, -45], [-30, 28, -60], [44, 8, -5], [-36, 36, -92], [42, 30, -80], [-20, 6, 20], [30, 22, 14]];
+    sky.forEach(([sx, sy, sz], i) => {
+      const L = 'ABCDEFGH'[i];
+      const sizeB = 4 + (i % 3) * 1.5;
+      const b = new THREE.Mesh(new THREE.BoxGeometry(sizeB, sizeB, sizeB), blockMat(L, wallCols[i % wallCols.length]));
+      b.position.set(sx, sy, sz);
+      b.rotation.set(Math.random(), Math.random(), 0);
+      b.castShadow = true;
+      this.group.add(b);
+      this.movers.push({ col: { pos: b.position, mesh: b }, base: b.position.clone(), axis: 'y', amp: 1.2 + Math.random(), speed: 0.2 + Math.random() * 0.2, phase: Math.random() * 6, delta: new THREE.Vector3() });
+    });
+    for (const [cx, cy, cz, cs] of [[-24, 14, -40, 1.2], [26, 24, -68, 1.3], [-26, 30, -78, 1.1], [30, 12, -10, 1.0]]) {
+      const c = this.cloud(cx, cy, cz, cs);
+      this.movers.push({ col: { pos: c.position, mesh: c }, base: c.position.clone(), axis: 'x', amp: 1.8, speed: 0.12, phase: Math.random() * 6, delta: new THREE.Vector3() });
     }
   }
 

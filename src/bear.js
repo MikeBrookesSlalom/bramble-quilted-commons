@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { knitCanvas, fabricMaterial } from './textures.js';
+import { knitCanvas, fabricMaterial, galaxyKnitCanvas } from './textures.js';
 
 /* ------------------------------------------------------------------
    Every knitted friend shares one rig (a bob, a head, two arms, two
@@ -93,6 +93,15 @@ const SPECIES = {
     arm: [1, 2.1, 0.9], armR: 0.11,
     leg: [1, 2.5, 0.95], legR: 0.1,
     ear: 'crest', beak: true, tail: 'fan', wings: 'feather', halo: true, scale: 1.2,
+  },
+  // ---- secret tier: a cosmic space-cat ----
+  cosmic: {
+    torso: [1.0, 1.12, 0.82], torsoR: 0.36,
+    head: [1.1, 0.95, 0.84], headR: 0.34,
+    muzzle: [1.0, 0.7, 0.6], muzzleR: 0.12, muzzleZ: 0.2,
+    arm: [1, 2.2, 0.95], armR: 0.125,
+    leg: [1, 2.5, 0.98], legR: 0.11,
+    ear: 'pointed', cosmic: true, halo: true, scale: 1.25,
   },
   seal: {
     torso: [1.2, 1.35, 1.0], torsoR: 0.4,
@@ -450,6 +459,144 @@ function buildHalo(skin) {
   return halo;
 }
 
+// the toy bazooka: a fat red-and-yellow foam launcher, hidden until the
+// player has picked it up. The muzzle marker is where rockets leave from.
+function buildBazooka() {
+  const g = new THREE.Group();
+  const std = (c, r = 0.45) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: 0.05 });
+  const red = std(0xe63946), yellow = std(0xffd43b), dark = std(0x3a3d4a, 0.6), white = std(0xffffff, 0.4);
+  const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.95, 18), red);
+  tube.rotation.x = Math.PI / 2;
+  g.add(tube);
+  for (const z of [-0.28, 0.0, 0.28]) {
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.116, 0.022, 8, 18), yellow);
+    band.position.z = z;
+    g.add(band);
+  }
+  const flare = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.12, 0.22, 18), yellow);
+  flare.rotation.x = Math.PI / 2;
+  flare.position.z = 0.58;
+  g.add(flare);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.03, 8, 20), white);
+  rim.position.z = 0.69;
+  g.add(rim);
+  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 0.16, 18), dark);
+  cup.rotation.x = Math.PI / 2;
+  cup.position.z = -0.52;
+  g.add(cup);
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.22, 0.1), dark);
+  grip.position.set(0, -0.19, -0.08);
+  grip.rotation.x = 0.25;
+  g.add(grip);
+  const sight = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.08, 0.04), white);
+  sight.position.set(0, 0.15, 0.3);
+  g.add(sight);
+  g.traverse((m) => { if (m.isMesh) m.castShadow = true; });
+  const muzzle = new THREE.Object3D();
+  muzzle.position.z = 0.72;
+  g.add(muzzle);
+  g.position.set(0.3, 1.02, 0.2);
+  g.rotation.x = -0.06;
+  g.visible = false;
+  return { group: g, muzzle };
+}
+
+// helmet, jetpack, orbiting moons and a star-tipped tail
+function buildCosmicExtras(root, bob, head, skin) {
+  // glass bubble helmet
+  const helmetMat = new THREE.MeshStandardMaterial({
+    color: 0xaee8ff, transparent: true, opacity: 0.17, roughness: 0.04, metalness: 0.1, depthWrite: false,
+  });
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.56, 26, 18), helmetMat);
+  helmet.position.y = 0.07;
+  head.add(helmet);
+  const shine = new THREE.Mesh(
+    new THREE.SphereGeometry(0.1, 10, 8),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, depthWrite: false })
+  );
+  shine.scale.set(1.6, 0.7, 0.5);
+  shine.position.set(-0.22, 0.34, 0.33);
+  shine.rotation.z = 0.6;
+  head.add(shine);
+  const metal = new THREE.MeshStandardMaterial({ color: 0xd9e0ee, roughness: 0.3, metalness: 0.7 });
+  const seal = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.04, 8, 24), metal);
+  seal.rotation.x = Math.PI / 2;
+  seal.position.y = -0.42;
+  head.add(seal);
+
+  // jetpack with two nozzles and a flickering flame under each
+  const pack = new THREE.Group();
+  const flames = [];
+  const cyan = new THREE.MeshStandardMaterial({ color: 0x7df9ff, emissive: 0x7df9ff, emissiveIntensity: 0.9, roughness: 0.4 });
+  for (const side of [-1, 1]) {
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.5, 12), metal);
+    tank.position.set(0.14 * side, 0, 0);
+    const nozzle = new THREE.Mesh(
+      new THREE.ConeGeometry(0.085, 0.14, 12, 1, true),
+      new THREE.MeshStandardMaterial({ color: 0xff8a3d, roughness: 0.4, metalness: 0.4, side: THREE.DoubleSide })
+    );
+    nozzle.rotation.x = Math.PI;
+    nozzle.position.set(0.14 * side, -0.31, 0);
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.015, 6, 14), cyan);
+    band.rotation.x = Math.PI / 2;
+    band.position.set(0.14 * side, 0.12, 0);
+    const outer = new THREE.Mesh(
+      new THREE.ConeGeometry(0.075, 0.4, 10),
+      new THREE.MeshBasicMaterial({ color: 0xff9a3d, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    outer.rotation.x = Math.PI;
+    outer.position.set(0.14 * side, -0.5, 0);
+    const inner = new THREE.Mesh(
+      new THREE.ConeGeometry(0.042, 0.28, 8),
+      new THREE.MeshBasicMaterial({ color: 0xbdf4ff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    inner.rotation.x = Math.PI;
+    inner.position.set(0.14 * side, -0.45, 0);
+    pack.add(tank, nozzle, band, outer, inner);
+    flames.push({ outer, inner, baseY: -0.5, innerY: -0.45 });
+  }
+  const strap = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.1, 0.1), metal);
+  strap.position.y = 0.05;
+  pack.add(strap);
+  pack.position.set(0, 0.93, -0.36);
+  pack.traverse((m) => { if (m.isMesh) m.castShadow = true; });
+  bob.add(pack);
+
+  // a curling cat tail tipped with a glowing star
+  const tailMat = new THREE.MeshStandardMaterial({ color: 0x7a4bf0, roughness: 0.9 });
+  for (let i = 0; i < 7; i++) {
+    const t = i / 6;
+    const m = new THREE.Mesh(lumpify(new THREE.SphereGeometry(0.095 - t * 0.02, 10, 8), 0.02, 14), tailMat);
+    m.position.set(Math.sin(t * 3.4) * 0.09, 0.62 + t * 0.62 - t * t * 0.12, -0.32 - Math.sin(t * 2.4) * 0.34);
+    m.castShadow = true;
+    bob.add(m);
+  }
+  const star = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.13),
+    new THREE.MeshStandardMaterial({ color: 0xffe066, emissive: 0xffd23f, emissiveIntensity: 1.0, roughness: 0.3 })
+  );
+  star.position.set(0.0, 1.2, -0.62);
+  star.scale.set(1, 1.3, 0.6);
+  bob.add(star);
+
+  // three little worlds orbiting at different heights and speeds
+  const orbiters = [];
+  const mk = (geo, mat, radius, speed, phase, y) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.castShadow = false;
+    root.add(m);
+    orbiters.push({ m, radius, speed, phase, y });
+    return m;
+  };
+  mk(new THREE.OctahedronGeometry(0.1), new THREE.MeshStandardMaterial({ color: 0xffe066, emissive: 0xffd23f, emissiveIntensity: 1.0 }), 0.95, 1.6, 0, 1.0);
+  mk(new THREE.SphereGeometry(0.075, 12, 10), new THREE.MeshStandardMaterial({ color: 0x9ad8ff, emissive: 0x4db8ff, emissiveIntensity: 0.8 }), 0.78, -2.1, 2.1, 0.7);
+  const planet = mk(new THREE.SphereGeometry(0.085, 12, 10), new THREE.MeshStandardMaterial({ color: 0xff7ad9, emissive: 0xff4db8, emissiveIntensity: 0.6 }), 1.1, 1.1, 4.2, 1.25);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.015, 6, 20), new THREE.MeshBasicMaterial({ color: 0xffd1f5 }));
+  ring.rotation.x = 1.15;
+  planet.add(ring);
+  return { flames, orbiters };
+}
+
 export function createBear(skin = DEFAULT_SKIN) {
   skin = { ...DEFAULT_SKIN, ...skin };
   const sp = SPECIES[skin.species] || SPECIES.bear;
@@ -457,10 +604,26 @@ export function createBear(skin = DEFAULT_SKIN) {
   // a little seed variety per character so two skins never look woven identically
   const seedOffset = Math.abs(skin.headHex.charCodeAt(1) || 0) % 20;
 
-  const whiteYarn = knitMat({ yarnA: skin.headHex, yarnB: skin.headAccent, blend: 0.5, cols: 7, rows: 9, seed: 4 + seedOffset, repeat: 2.4 });
-  const marledYarn = knitMat({ yarnA: skin.headHex, yarnB: skin.bodyHex, blend: 0.44, cols: 7, rows: 9, seed: 12 + seedOffset, repeat: 2.6 });
-  const marledYarn2 = knitMat({ yarnA: skin.headHex, yarnB: skin.bodyAccent, blend: 0.4, cols: 6, rows: 8, seed: 31 + seedOffset, repeat: 2.2 });
-  const limbYarn = knitMat({ yarnA: skin.headHex, yarnB: skin.limbHex, blend: 0.44, cols: 8, rows: 10, seed: 47 + seedOffset, repeat: 1.8, marl: 0.05 });
+  let whiteYarn, marledYarn, marledYarn2, limbYarn;
+  if (skin.galaxy) {
+    // galaxy knit: glowing stars and nebulae on deep-space yarn
+    const gal = (opts, glow = 0.45) => {
+      const m = fabricMaterial(galaxyKnitCanvas(opts), { repeat: opts.repeat || 1, bump: 0.45, roughness: 1 });
+      m.emissive = new THREE.Color(0xffffff);
+      m.emissiveMap = m.map;
+      m.emissiveIntensity = glow;
+      return m;
+    };
+    whiteYarn = gal({ yarnA: '#f4efff', yarnB: skin.headAccent, blend: 0.5, cols: 7, rows: 9, seed: 4, repeat: 2.4, stars: 26 }, 0.28);
+    marledYarn = gal({ yarnA: '#17124a', yarnB: skin.bodyHex, blend: 0.5, cols: 7, rows: 9, seed: 12, repeat: 2.6, stars: 90 });
+    marledYarn2 = gal({ yarnA: '#1d1458', yarnB: skin.bodyAccent, blend: 0.45, cols: 6, rows: 8, seed: 31, repeat: 2.2, stars: 60 });
+    limbYarn = gal({ yarnA: '#14123f', yarnB: skin.limbHex, blend: 0.5, cols: 8, rows: 10, seed: 47, repeat: 1.8, stars: 70 });
+  } else {
+    whiteYarn = knitMat({ yarnA: skin.headHex, yarnB: skin.headAccent, blend: 0.5, cols: 7, rows: 9, seed: 4 + seedOffset, repeat: 2.4 });
+    marledYarn = knitMat({ yarnA: skin.headHex, yarnB: skin.bodyHex, blend: 0.44, cols: 7, rows: 9, seed: 12 + seedOffset, repeat: 2.6 });
+    marledYarn2 = knitMat({ yarnA: skin.headHex, yarnB: skin.bodyAccent, blend: 0.4, cols: 6, rows: 8, seed: 31 + seedOffset, repeat: 2.2 });
+    limbYarn = knitMat({ yarnA: skin.headHex, yarnB: skin.limbHex, blend: 0.44, cols: 8, rows: 10, seed: 47 + seedOffset, repeat: 1.8, marl: 0.05 });
+  }
 
   const bob = new THREE.Group();          // whole-body squash & bounce
   root.add(bob);
@@ -494,6 +657,7 @@ export function createBear(skin = DEFAULT_SKIN) {
   if (sp.horn) buildUnicornExtras(bob, head, skin);
   if (sp.beak) buildPhoenixExtras(bob, head, skin);
   const wings = sp.wings ? buildWings(bob, sp.wings, skin) : null;
+  const cosmic = sp.cosmic ? buildCosmicExtras(root, bob, head, skin) : null;
 
   // ---- face ---------------------------------------------------------
   // No eyes or nose: the toy's face is a plain lump of chenille,
@@ -543,6 +707,9 @@ export function createBear(skin = DEFAULT_SKIN) {
   armL.rotation.z = -0.85;
   armR.rotation.z = 0.85;
 
+  const bazooka = buildBazooka();
+  bob.add(bazooka.group);
+
   let halo = null;
   if (sp.halo) { halo = buildHalo(skin); root.add(halo); }
   if (sp.scale) root.scale.setScalar(sp.scale);
@@ -550,6 +717,9 @@ export function createBear(skin = DEFAULT_SKIN) {
   root.userData = {
     bob, head, ears, torso, armL, armR, legL, legR,
     wings, halo,
+    bazooka: bazooka.group, muzzle: bazooka.muzzle, recoil: 0,
+    flames: cosmic ? cosmic.flames : null,
+    orbiters: cosmic ? cosmic.orbiters : null,
     fx: skin.trail ? { trail: skin.trail } : null,
     walkPhase: 0,
   };
@@ -627,6 +797,29 @@ export function animateBear(bear, dt, state) {
       w.rotation.z = side * (0.5 + Math.sin(time * flapSpeed) * amp);
       w.rotation.y = side * (0.35 + Math.cos(time * flapSpeed) * amp * 0.25);
     });
+  }
+  if (d.orbiters) {
+    d.orbiters.forEach((o) => {
+      const a = time * o.speed + o.phase;
+      o.m.position.set(Math.cos(a) * o.radius, o.y + Math.sin(a * 1.7) * 0.14, Math.sin(a) * o.radius);
+      o.m.rotation.y = a * 2;
+    });
+  }
+  if (d.flames) {
+    // the jet roars while airborne, ticks over on the ground
+    const power = hovering ? 1.5 : !grounded ? 1.0 : 0.22;
+    d.flames.forEach((f, i) => {
+      const flick = 0.85 + Math.sin(time * 40 + i * 2) * 0.15 + Math.sin(time * 23 + i) * 0.1;
+      f.outer.scale.set(1, power * flick, 1);
+      f.outer.position.y = f.baseY - (power * flick - 1) * 0.2;
+      f.inner.scale.set(1, power * flick * 0.95, 1);
+      f.inner.position.y = f.innerY - (power * flick - 1) * 0.14;
+    });
+  }
+  if (d.bazooka && d.bazooka.visible) {
+    d.recoil = Math.max(0, d.recoil - dt * 5);
+    d.bazooka.position.z = 0.2 - d.recoil * 0.14;
+    d.bazooka.rotation.x = -0.06 - d.recoil * 0.28;
   }
   if (d.halo) {
     const pulse = 1 + Math.sin(time * 2.4) * 0.05;

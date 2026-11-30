@@ -101,6 +101,24 @@ export const CHARACTERS = [
     trail: { colors: [0xffd34d, 0xff8a2b, 0xff4d2b, 0xfff0a0], rate: 54, idleRate: 12, lift: 1.9, grav: 2.0, size: 0.3 },
     swatch: ['#fff0a0', '#ff6a1e'],
   },
+  // ---- secret tier: not for sale — only a champion can earn this one ----
+  {
+    id: 'astra',
+    name: 'Astra',
+    tier: 'secret',
+    emoji: '🚀',
+    price: 0,
+    blurb: 'A cosmic space-cat in a glass helmet! A galaxy-knit coat, a blazing jetpack, three orbiting moons — and a hover that lasts twice as long.',
+    species: 'cosmic',
+    galaxy: true,
+    headHex: '#f4efff', headAccent: '#cdbff5',
+    bodyHex: '#7a4bf0', bodyAccent: '#ff62c8', limbHex: '#4a8bff',
+    collarHex: '#ffd84d', glow: 0x9ad8ff,
+    hoverMult: 2,
+    trail: { colors: [0x7df9ff, 0xff7ad9, 0xffffff, 0xffe066, 0xb28cff], rate: 58, idleRate: 14, lift: 0.2, grav: -0.4, flutter: 2, size: 0.26, jet: true },
+    swatch: ['#ffd9f5', '#5b3fd0'],
+    unlockHint: 'Defeat the Toybox boss to unlock!',
+  },
 ];
 
 export const DEFAULT_CHARACTER = 'bramble';

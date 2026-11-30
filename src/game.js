@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import { World } from './level.js';
 import { createBear, animateBear, bearLandSquash } from './bear.js';
 import { findCharacter } from './characters.js';
-import { getSelected, addCurrency } from './progress.js';
-import { skyTexture, nightSkyTexture, autumnSkyTexture } from './textures.js';
+import { getSelected, setSelected, addCurrency, unlock, getUnlocked } from './progress.js';
+import { skyTexture, nightSkyTexture, autumnSkyTexture, toySkyTexture } from './textures.js';
+import { Weapon } from './weapon.js';
+import { Boss, BOSS_NAME } from './boss.js';
 import { LeafField } from './leaves.js';
 import { Particles } from './particles.js';
 import { Sound } from './sound.js';
@@ -39,8 +41,14 @@ export const LEVELS = {
     spawn: [0, 0.2, 6],
     reward: (collected) => 110 + collected * 12,
   },
+  4: {
+    name: 'The Grand Toybox',
+    spawn: [0, 0.2, 6],
+    reward: (collected) => 220 + collected * 15,
+  },
 };
-export const LAST_LEVEL = 3;
+export const LAST_LEVEL = 4;
+const MAX_HEARTS = 3;
 
 export class Game {
   constructor(canvas, ui) {
@@ -95,6 +103,15 @@ export class Game {
     this.won = false;
     this.winTime = 0;
     this.started = false;
+    this.armed = false;
+    this.weapon = null;
+    this.boss = null;
+    this.hearts = MAX_HEARTS;
+    this.invuln = 0;
+    this.shake = 0;
+    this.aimHold = 0;       // seconds the bear keeps facing the crosshair after firing
+    this.lastLook = -99;    // last time the player dragged the camera
+    this.heartsShown = false;
 
     this.yaw = 0;          // camera behind the bear, looking down the level
     this.pitch = 0.22;
@@ -181,6 +198,20 @@ export class Game {
       this.fill.color.set(0xffbe82);
       this.fill.intensity = 0.42;
       this.renderer.toneMappingExposure = 1.08;
+    } else if (levelNumber === 4) {
+      // a bright, primary-coloured playroom
+      const sky = toySkyTexture();
+      this.scene.background = sky;
+      this.sky = sky;
+      this.scene.fog = new THREE.FogExp2(0xcfe6ff, 0.0022);
+      this.sun.color.set(0xfff4dc);
+      this.sun.intensity = 2.2;
+      this.hemi.color.set(0xe6f2ff);
+      this.hemi.groundColor.set(0xf6e1c3);
+      this.hemi.intensity = 1.0;
+      this.fill.color.set(0xdcecff);
+      this.fill.intensity = 0.5;
+      this.renderer.toneMappingExposure = 1.1;
     } else {
       const sky = skyTexture();
       this.scene.background = sky;
@@ -231,6 +262,25 @@ export class Game {
     if (levelNumber === 3) this.leaves = new LeafField(this.scene, 240);
     this.windWarned = false;
 
+    // the boss fight (and the bazooka) only exist in level 4
+    if (this.weapon) { this.weapon.dispose(); this.weapon = null; }
+    if (this.boss) { this.boss.dispose(); this.boss = null; }
+    this.armed = false;
+    this.hearts = MAX_HEARTS;
+    this.invuln = 0;
+    this.shake = 0;
+    this.aimHold = 0;
+    this.heartsShown = false;
+    this.bear.userData.bazooka && (this.bear.userData.bazooka.visible = false);
+    this.sound.setMusicTempo(112);
+    this.ui.setBoss({ show: false });
+    this.ui.setHearts({ show: false, n: MAX_HEARTS });
+    this.ui.setArmed(false);
+    if (levelNumber === 4 && this.world.arena) {
+      this.weapon = new Weapon(this);
+      this.boss = new Boss(this, this.world.arena);
+    }
+
     const level = LEVELS[levelNumber];
     this.pos.set(...level.spawn);
     this.vel.set(0, 0, 0);
@@ -266,6 +316,7 @@ export class Game {
       this.keys.add(e.code);
       if (e.code === 'Space') this.jumpBuffer = 0.16;
       if (e.code === 'KeyR') this.respawn();
+      if (e.code === 'KeyF' || e.code === 'Enter') this.pressFire();
       this.ui.hideHintOnce();
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
@@ -306,6 +357,7 @@ export class Game {
     addEventListener('pointermove', (e) => {
       const locked = document.pointerLockElement === canvas;
       if (locked) {
+        this.lastLook = this.time;
         this.yaw -= e.movementX * 0.0032;
         this.pitch = THREE.MathUtils.clamp(this.pitch + e.movementY * 0.0026, -0.5, 1.05);
         return;
@@ -325,6 +377,7 @@ export class Game {
       }
 
       pointers.set(e.pointerId, cur);
+      this.lastLook = this.time;
       this.yaw -= (cur.x - prev.x) * 0.0032;
       this.pitch = THREE.MathUtils.clamp(this.pitch + (cur.y - prev.y) * 0.0026, -0.5, 1.05);
     });
@@ -344,6 +397,73 @@ export class Game {
     this.keys.add('Space');
     this.jumpBuffer = 0.16;
     this.ui.hideHintOnce();
+  }
+
+  // fire the toy bazooka (F / Enter / the on-screen rocket button)
+  pressFire() {
+    if (!this.armed || !this.weapon || this.won) return;
+    const shot = this.weapon.tryFire();
+    if (shot) {
+      this.bear.userData.recoil = 1;
+      this.aimHold = 0.45;
+      this.facing = Math.atan2(shot.dir.x, shot.dir.z);
+      this.ui.hideHintOnce();
+    }
+  }
+
+  equipBazooka(auto = false) {
+    if (this.armed) return;
+    this.armed = true;
+    if (this.bear.userData.bazooka) this.bear.userData.bazooka.visible = true;
+    this.ui.setArmed(true);
+    this.sound.pickup();
+    this.ui.toast(auto
+      ? 'Here — take the toy bazooka! Aim with the camera, fire with F or the 🚀 button.'
+      : 'You got the TOY BAZOOKA! Aim with the camera, fire with F or the 🚀 button — pop a balloon!');
+  }
+
+  aimTargets() {
+    const out = [];
+    if (this.boss) out.push(...this.boss.aimTargets());
+    for (const t of this.world.targets || []) {
+      if (!t.popped) out.push({ center: t.group.position, radius: t.r });
+    }
+    return out;
+  }
+
+  popBalloon(t) {
+    t.popped = true;
+    t.group.visible = false;
+    t.respawnAt = this.time + 9;
+    this.particles.confetti(t.group.position.clone(), 26);
+    this.sound.pop();
+  }
+
+  addShake(a) { this.shake = Math.min(1.4, this.shake + a); }
+
+  // a bouncy ball or stomp shockwave connects: lose a heart, get bumped away
+  hurtPlayer(src) {
+    if (this.invuln > 0 || this.won) return;
+    this.hearts -= 1;
+    this.invuln = 1.7;
+    this.sound.hurt();
+    this.addShake(0.5);
+    const away = new THREE.Vector3(this.pos.x - src.x, 0, this.pos.z - src.z);
+    if (away.lengthSq() < 0.01) away.set(0, 0, 1);
+    away.normalize();
+    this.vel.set(away.x * 8, 8, away.z * 8);
+    this.grounded = false;
+    this.groundCol = null;
+    this.particles.puff(this.pos.clone().setY(this.pos.y + 1), 10, 0xff8a8a, 2);
+    this.ui.setHearts({ show: true, n: Math.max(0, this.hearts) });
+    if (this.hearts <= 0) {
+      this.ui.toast('Oh no, you got knocked out! Back to the arena door — try again!');
+      this.hearts = MAX_HEARTS;
+      this.invuln = 0;
+      this.ui.setHearts({ show: true, n: this.hearts });
+      this.respawn();
+      if (this.boss) this.boss.resetAfterDefeat();
+    }
   }
 
   releaseJump() {
@@ -452,8 +572,15 @@ export class Game {
       this.pos.add(this.groundCol.mover.delta);
     }
 
+    // conveyor belts drag whoever stands on them
+    if (this.grounded && this.groundCol?.conveyor) {
+      this.pos.x += this.groundCol.conveyor.x * dt;
+      this.pos.z += this.groundCol.conveyor.z * dt;
+    }
+
     this.handleMovement(dt);
     this.handlePickups(dt);
+    this.updateCombat(dt);
     this.updateProps(dt);
     this.particles.update(dt);
 
@@ -466,7 +593,9 @@ export class Game {
       this.idleTimer = 0;
     }
     this.bear.position.copy(this.pos);
-    if (speed > 0.4) {
+    if (this.aimHold > 0) {
+      this.aimHold -= dt;
+    } else if (speed > 0.4) {
       const target = Math.atan2(this.vel.x, this.vel.z);
       let diff = target - this.facing;
       while (diff > Math.PI) diff -= Math.PI * 2;
@@ -474,6 +603,8 @@ export class Game {
       this.facing += diff * Math.min(1, dt * 12);
     }
     this.bear.rotation.y = this.facing;
+    // blink while invulnerable after a hit
+    this.bear.visible = this.invuln <= 0 || Math.floor(this.time * 14) % 2 === 0;
     animateBear(this.bear, dt, { speed, grounded: this.grounded, vy: this.vel.y, time: this.time, idleTimer: this.idleTimer, hovering: this.flutterTimer > 0 });
 
     const fx = this.bear.userData.fx;
@@ -499,6 +630,32 @@ export class Game {
     this.sun.position.set(this.pos.x + 20, this.pos.y + 34, this.pos.z + 18);
     this.sun.target.position.copy(this.pos);
     this.sun.target.updateMatrixWorld();
+  }
+
+  updateCombat(dt) {
+    this.invuln = Math.max(0, this.invuln - dt);
+    this.shake = Math.max(0, this.shake - dt * 2.2);
+    if (this.weapon) this.weapon.update(dt);
+    if (this.boss) {
+      this.boss.update(dt);
+      const fighting = this.boss.state === 'fight';
+      if (fighting && !this.heartsShown) {
+        this.heartsShown = true;
+        this.ui.setHearts({ show: true, n: this.hearts });
+      }
+    }
+    // the toy bazooka waits on the prize counter
+    for (const g of this.world.gear || []) {
+      if (g.taken) { continue; }
+      g.group.rotation.y += dt * 1.4;
+      g.group.position.y = g.pos.y + Math.sin(this.time * 2) * 0.2;
+      if (g.pos.distanceTo(this.pos.clone().setY(this.pos.y + 1)) < 2.4) {
+        g.taken = true;
+        g.group.visible = false;
+        this.particles.sparkle(g.pos.clone(), 30);
+        this.equipBazooka(false);
+      }
+    }
   }
 
   handleMovement(dt) {
@@ -557,7 +714,7 @@ export class Game {
         this.canFlutter = false;
         this.jumpBuffer = 0;
         this.cutJump = true;
-        this.flutterTimer = HOVER_TIME;
+        this.flutterTimer = HOVER_TIME * (this.skin.hoverMult || 1);
         this.particles.puff(this.pos.clone(), 14, 0xd9f0ff, 1.8);
         this.sound.flutter();
       }
@@ -608,6 +765,14 @@ export class Game {
 
   // legendary friends leave a shimmering trail — embers, stars, sparks
   emitTrail(dt, tr, speed) {
+    if (tr.jet && !this.grounded) {
+      // jetpack exhaust straight down from the pack on her back
+      for (let i = 0; i < 2; i++) {
+        const p = new THREE.Vector3(this.pos.x + (Math.random() - 0.5) * 0.3, this.pos.y + 0.6, this.pos.z + (Math.random() - 0.5) * 0.3);
+        const v = new THREE.Vector3((Math.random() - 0.5) * 0.8, -3.5 - Math.random() * 2, (Math.random() - 0.5) * 0.8);
+        this.particles.spawn(p, v, [0xffe066, 0xff9a3c, 0x7df9ff][Math.floor(Math.random() * 3)], 0.35 + Math.random() * 0.25, 0.22, 0, 0);
+      }
+    }
     const active = speed > 1.0 || !this.grounded;
     this.trailAcc += dt * (active ? tr.rate : tr.idleRate);
     const n = Math.min(6, Math.floor(this.trailAcc));
@@ -662,6 +827,7 @@ export class Game {
     }
 
     const goal = this.world.goal;
+    if (!goal) return;
     goal.group.rotation.y += dt * 0.9;
     // the goal group always sits 0.6 below its trigger point (set that way
     // in both levels) — deriving the bob's base from that keeps this
@@ -669,26 +835,46 @@ export class Game {
     goal.group.position.y = (goal.pos.y - 0.6) + Math.sin(this.time * 1.6) * 0.14;
     if (!goal.reached && goal.pos.distanceTo(this.pos) < 2.6) {
       goal.reached = true;
-      this.won = true;
-      this.winTime = this.time;
-      const level = LEVELS[this.levelNumber];
-      const earned = level.reward(this.collected);
-      const totalCurrency = addCurrency(earned);
-      this.particles.confetti(goal.pos.clone(), 220);
-      this.sound.fanfare();
-      this.ui.win({
-        collected: this.collected,
-        total: this.world.buttons.length,
-        earned,
-        totalCurrency,
-        levelNumber: this.levelNumber,
-        levelName: level.name,
-        hasNextLevel: this.levelNumber < LAST_LEVEL,
-        nextLevelNumber: this.levelNumber + 1,
-        nextLevelName: LEVELS[this.levelNumber + 1]?.name,
-        isFinal: this.levelNumber >= LAST_LEVEL,
-      });
+      this.finishLevel(goal.pos.clone());
     }
+  }
+
+  // shared by the thimble-style goals and the boss defeat
+  finishLevel(at, extra = {}) {
+    if (this.won) return;
+    this.won = true;
+    this.winTime = this.time;
+    const level = LEVELS[this.levelNumber];
+    const earned = level.reward(this.collected);
+    const totalCurrency = addCurrency(earned);
+    this.particles.confetti(at, 220);
+    this.sound.fanfare();
+    this.ui.win({
+      collected: this.collected,
+      total: this.world.buttons.length,
+      earned,
+      totalCurrency,
+      levelNumber: this.levelNumber,
+      levelName: level.name,
+      hasNextLevel: this.levelNumber < LAST_LEVEL,
+      nextLevelNumber: this.levelNumber + 1,
+      nextLevelName: LEVELS[this.levelNumber + 1]?.name,
+      isFinal: this.levelNumber >= LAST_LEVEL,
+      ...extra,
+    });
+  }
+
+  // called by the boss once its pieces have finished tumbling
+  onBossDefeated() {
+    this.sound.setMusicTempo(112);
+    this.ui.setBoss({ show: false });
+    this.ui.setHearts({ show: false, n: this.hearts });
+    const firstTime = !getUnlocked().includes('astra');
+    unlock('astra');
+    this.finishLevel(new THREE.Vector3(this.world.arena.center.x, this.world.arena.floorY + 3, this.world.arena.center.z), {
+      boss: BOSS_NAME,
+      secret: firstTime ? 'astra' : null,
+    });
   }
 
   // swap the worn character in place — used by the shop, mid-run or not
@@ -712,6 +898,7 @@ export class Game {
     this.bear = createBear(skin);
     this.bear.position.copy(pos);
     this.bear.rotation.y = facing;
+    if (this.bear.userData.bazooka) this.bear.userData.bazooka.visible = this.armed;
     this.scene.add(this.bear);
   }
 
@@ -730,6 +917,18 @@ export class Game {
   }
 
   updateCamera(dt) {
+    // while the boss is awake the camera gently swings to keep him in view
+    // (any drag of the camera by the player pauses it for a moment)
+    if (this.boss && this.boss.state === 'fight' && this.time - this.lastLook > 1.6) {
+      const bp = this.boss.group.position;
+      const want = Math.atan2(this.pos.x - bp.x, this.pos.z - bp.z);
+      let d = want - this.yaw;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      this.yaw += d * Math.min(1, dt * 1.6);
+      this.pitch += (0.44 - this.pitch) * Math.min(1, dt * 1.2);
+      if (this.dist < 13) this.dist += (13 - this.dist) * Math.min(1, dt * 1.2);
+    }
     const target = this.pos.clone().add(new THREE.Vector3(0, 1.35, 0));
     const offset = new THREE.Vector3(
       Math.sin(this.yaw) * Math.cos(this.pitch),
@@ -766,6 +965,11 @@ export class Game {
     this.camPos.lerp(desired, lerp);
     this.camLook.lerp(target, 1 - Math.pow(0.0008, dt));
     this.camera.position.copy(this.camPos);
+    if (this.shake > 0.01) {
+      const s = this.shake * 0.35;
+      this.camera.position.x += (Math.random() - 0.5) * s;
+      this.camera.position.y += (Math.random() - 0.5) * s;
+    }
     this.camera.lookAt(this.camLook);
   }
 
