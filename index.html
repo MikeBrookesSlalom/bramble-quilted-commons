@@ -309,6 +309,22 @@
   #reveal h2 { margin: 6px 0; font-size: clamp(28px, 5vw, 40px); background: linear-gradient(90deg, #5b3fd0, #ff62c8, #4a8bff); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent; }
   #reveal .big { font-size: 78px; line-height: 1.1; animation: revealBob 1.8s ease-in-out infinite; }
   @keyframes revealBob { 50% { transform: translateY(-8px) rotate(6deg); } }
+
+  /* ---------- level select ---------- */
+  #levels { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; z-index: 7;
+    background: radial-gradient(ellipse at center, rgba(255,255,255,.35), rgba(150,185,205,.6)); }
+  #levels.show { display: flex; }
+  #levels .card { padding: 26px 32px; text-align: center; max-width: min(640px, 94vw); max-height: 92vh; overflow: auto; pointer-events: auto; }
+  #levels h2 { margin: 4px 0 14px; color: #d2748f; }
+  .levelGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+  .levelCard { pointer-events: auto; cursor: pointer; font-family: inherit; text-align: left; border: 3px solid #fff; border-radius: 16px;
+    padding: 12px 14px; display: flex; gap: 12px; align-items: center; color: #4a3a2a; box-shadow: 0 4px 0 rgba(120,96,70,.2); background: #fff8ef; }
+  .levelCard:hover { transform: translateY(-2px); }
+  .levelCard.current { border-color: #f5a3b8; }
+  .levelCard .lvIcon { font-size: 34px; width: 54px; height: 54px; border-radius: 14px; display: flex; align-items: center; justify-content: center; flex: none; }
+  .levelCard .lvNum { font-size: 11px; letter-spacing: .14em; opacity: .6; }
+  .levelCard .lvName { font-weight: bold; font-size: 16px; }
+  .levelCard .lvNote { font-size: 12px; opacity: .7; }
 </style>
 </head>
 <body>
@@ -319,6 +335,7 @@
     <div id="buttons" class="patch"><span class="pip"></span><span id="count">0 / 0</span> buttons</div>
     <div id="currencyBadge" class="patch" title="Spools earned">🧵 0</div>
     <div id="shopBtn" class="patch" title="Change character">👗</div>
+    <div id="levelsBtn" class="patch" title="Choose a level" style="cursor:pointer; pointer-events:auto;">🗺️</div>
     <div id="respawnBtn" class="patch" title="Back to the last thimble">↺</div>
     <div id="muteBtn" class="patch" title="Music on/off">🎵</div>
   </div>
@@ -356,6 +373,15 @@
     </div>
   </div>
 
+  <div id="levels">
+    <div class="card patch">
+      <div style="font-size:14px; letter-spacing:.14em; opacity:.6">WHICH WORLD?</div>
+      <h2>Pick a level</h2>
+      <div id="levelGrid" class="levelGrid"></div>
+      <button id="levelsClose" style="pointer-events:auto; cursor:pointer; margin-top:18px; font-family:inherit; font-size:16px; color:#fff; background:linear-gradient(#8ec9a9,#6fb894); border:none; border-radius:999px; padding:10px 28px; box-shadow:0 5px 0 #55977a;">Close</button>
+    </div>
+  </div>
+
   <div id="reveal">
     <div class="card">
       <div style="letter-spacing:.2em; font-size:13px; opacity:.7">A SECRET FRIEND JOINS YOU</div>
@@ -389,6 +415,7 @@
       </div>
       <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
         <button id="play">Let's go!</button>
+        <button id="titleLevelsBtn" style="pointer-events:auto; cursor:pointer; font-family:inherit; font-size:16px; color:#8a6a3a; background:#fff3de; border:2px solid var(--cloth-edge); border-radius:999px; padding:12px 26px;">🗺️ Levels</button>
         <button id="titleShopBtn" style="pointer-events:auto; cursor:pointer; font-family:inherit; font-size:16px; color:#8a6a3a; background:#fff3de; border:2px solid var(--cloth-edge); border-radius:999px; padding:12px 26px;">👗 Characters</button>
       </div>
     </div>

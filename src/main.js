@@ -171,14 +171,49 @@ document.getElementById('winShopBtn').addEventListener('click', openShop);
 document.getElementById('shopClose').addEventListener('click', closeShop);
 
 const titleEl = document.getElementById('title');
-document.getElementById('play').addEventListener('click', () => {
+function beginPlay() {
+  if (game.started) return;
   titleEl.style.opacity = '0';
   setTimeout(() => { titleEl.style.display = 'none'; }, 600);
   game.start();
   if (!musicMuted) game.sound.startMusic();
   ui.hideHintOnce();
   canvas.focus();
-});
+}
+document.getElementById('play').addEventListener('click', beginPlay);
+
+/* ---------------- level select ---------------- */
+
+const LEVEL_ART = {
+  1: { icon: '🧵', bg: 'linear-gradient(#cfeee0,#9fd8bd)', note: 'Patchwork meadow' },
+  2: { icon: '🌙', bg: 'linear-gradient(#b8c3f2,#7e8fd9)', note: 'Moonlit mending loft' },
+  3: { icon: '🍂', bg: 'linear-gradient(#ffd9a0,#f0a060)', note: 'Windy autumn oak' },
+  4: { icon: '🧸', bg: 'linear-gradient(#ffb3b3,#ff7a7a)', note: 'Toys, a bazooka & a boss!' },
+};
+const levelsEl = document.getElementById('levels');
+function renderLevels() {
+  const grid = document.getElementById('levelGrid');
+  grid.innerHTML = '';
+  Object.keys(LEVELS).forEach((k) => {
+    const n = Number(k);
+    const art = LEVEL_ART[n] || { icon: '⭐', bg: '#eee', note: '' };
+    const b = document.createElement('button');
+    b.className = 'levelCard' + (game.levelNumber === n ? ' current' : '');
+    b.innerHTML = `<div class="lvIcon" style="background:${art.bg}">${art.icon}</div><div><div class="lvNum">LEVEL ${n}</div><div class="lvName">${LEVELS[n].name}</div><div class="lvNote">${art.note}</div></div>`;
+    b.addEventListener('click', () => {
+      levelsEl.classList.remove('show');
+      document.getElementById('win').classList.remove('show');
+      if (game.levelNumber !== n || game.won) game.loadLevel(n);
+      beginPlay();
+      ui.toast(`Level ${n} — ${LEVELS[n].name}`);
+    });
+    grid.appendChild(b);
+  });
+}
+function openLevels() { renderLevels(); levelsEl.classList.add('show'); }
+document.getElementById('levelsBtn').addEventListener('click', openLevels);
+document.getElementById('titleLevelsBtn').addEventListener('click', openLevels);
+document.getElementById('levelsClose').addEventListener('click', () => levelsEl.classList.remove('show'));
 
 /* ---------------- music mute toggle ---------------- */
 
