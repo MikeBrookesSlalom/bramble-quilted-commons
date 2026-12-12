@@ -325,6 +325,9 @@
   .levelCard .lvNum { font-size: 11px; letter-spacing: .14em; opacity: .6; }
   .levelCard .lvName { font-weight: bold; font-size: 16px; }
   .levelCard .lvNote { font-size: 12px; opacity: .7; }
+
+  /* controller focus ring for the menus */
+  button.gpfocus { outline: 4px solid #ff6b9d; outline-offset: 3px; transform: scale(1.05); }
 </style>
 </head>
 <body>
@@ -348,7 +351,7 @@
   <div id="hint" class="patch">
     <span class="desktop-only">
       <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> wander &nbsp;·&nbsp;
-      <kbd>Space</kbd> hop (press again mid-air for a flutter) &nbsp;·&nbsp; <kbd>F</kbd> fire (once you have the bazooka) &nbsp;·&nbsp;
+      <kbd>Space</kbd> hop (press again mid-air for a flutter) &nbsp;·&nbsp; <kbd>F</kbd> fire (once you have the bazooka) &nbsp;·&nbsp; controller: stick + <kbd>A</kbd> hop, <kbd>X</kbd> fire &nbsp;·&nbsp;
       drag to look &nbsp;·&nbsp; <kbd>R</kbd> back to the last thimble
     </span>
     <span class="touch-only">
@@ -450,6 +453,17 @@
   <div id="jumpBtn"><span class="arrow">⤴</span>hop</div>
 </div>
 
+<script>
+  // old browsers / TV WebViews can't run the game's modules — say so plainly
+  if (!(window.HTMLScriptElement && HTMLScriptElement.supports && HTMLScriptElement.supports('importmap'))) {
+    document.addEventListener('DOMContentLoaded', function () {
+      var d = document.createElement('div');
+      d.style.cssText = 'position:fixed;inset:0;z-index:99;background:#fdf4e6;color:#8a6a3a;font:22px sans-serif;display:flex;align-items:center;justify-content:center;text-align:center;padding:30px';
+      d.innerHTML = '<div><div style="font-size:60px">🧵</div><h2>This browser is a bit too old for Bramble</h2><p>Please update the browser (or "Android System WebView") and try again.</p></div>';
+      document.body.appendChild(d);
+    });
+  }
+</script>
 <script type="importmap">
 { "imports": { "three": "./lib/three.module.js" } }
 </script>

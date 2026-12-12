@@ -1,0 +1,26 @@
+plugins {
+    id 'com.android.application'
+}
+
+// The app is just a full-screen window onto the hosted game. Change the
+// address in ../game-url.txt (nothing else) if the game ever moves.
+def gameUrl = file('../game-url.txt').text.trim()
+
+android {
+    namespace 'com.bramble.tv'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.bramble.tv'
+        minSdk 22
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+        buildConfigField 'String', 'GAME_URL', '"' + gameUrl + '"'
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

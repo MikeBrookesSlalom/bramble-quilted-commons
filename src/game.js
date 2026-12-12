@@ -121,6 +121,7 @@ export class Game {
 
     this.keys = new Set();
     this.touchAxis = { x: 0, z: 0 };   // virtual joystick, -1..1 per axis
+    this.padAxis = { x: 0, z: 0 };     // gamepad left stick, same convention
     this.bindInput(canvas);
     this.onResize();
     addEventListener('resize', () => this.onResize());
@@ -391,6 +392,14 @@ export class Game {
   setMoveAxis(x, z) {
     this.touchAxis.x = Math.abs(x) < 0.08 ? 0 : x;
     this.touchAxis.z = Math.abs(z) < 0.08 ? 0 : z;
+  }
+
+  // gamepad right stick: swing the camera like dragging with a finger
+  padLook(dx, dy, dt) {
+    if (!dx && !dy) return;
+    this.lastLook = this.time;
+    this.yaw -= dx * dt * 2.8;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + dy * dt * 1.8, -0.5, 1.05);
   }
 
   pressJump() {
@@ -665,8 +674,8 @@ export class Game {
     if (k.has('KeyS') || k.has('ArrowDown')) iz -= 1;
     if (k.has('KeyA') || k.has('ArrowLeft')) ix -= 1;
     if (k.has('KeyD') || k.has('ArrowRight')) ix += 1;
-    ix += this.touchAxis.x;
-    iz += this.touchAxis.z;
+    ix += this.touchAxis.x + this.padAxis.x;
+    iz += this.touchAxis.z + this.padAxis.z;
     this.hasMoveInput = Math.abs(ix) > 0.01 || Math.abs(iz) > 0.01;
 
     // movement is relative to wherever the camera is looking

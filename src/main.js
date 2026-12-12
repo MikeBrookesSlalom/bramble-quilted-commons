@@ -331,3 +331,113 @@ jumpBtn.addEventListener('pointerdown', (e) => {
     game.releaseJump();
   })
 );
+
+/* ---------------- gamepad / TV controller ---------------- */
+
+// Standard-mapping layout: 0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 6 LT, 7 RT,
+// 8 back, 9 start, 12-15 d-pad. In the Android TV app the native side feeds
+// window.nativePad in the same shape, since a WebView may not expose the
+// Gamepad API itself.
+const DEAD = 0.2;
+const dz = (v) => (Math.abs(v) < DEAD ? 0 : (v - Math.sign(v) * DEAD) / (1 - DEAD));
+let padPrev = [];
+let menuRepeat = 0;
+let lastPadTime = performance.now();
+
+function readPad() {
+  if (window.nativePad) return window.nativePad;   // the Android TV app feeds this directly
+  const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
+  if (pads.length) {
+    const p = pads[0];
+    return { axes: p.axes, buttons: p.buttons.map((b) => b.pressed || b.value > 0.5) };
+  }
+  return null;
+}
+
+function visibleButtons(root) {
+  return [...root.querySelectorAll('button')].filter((b) => !b.disabled && b.offsetParent !== null);
+}
+
+function activeOverlay() {
+  for (const id of ['reveal', 'levels', 'shop', 'win']) {
+    const el = document.getElementById(id);
+    if (el.classList.contains('show')) return el;
+  }
+  if (!game.started && titleEl.style.display !== 'none') return titleEl;
+  return null;
+}
+
+let focusEl = null;
+function setFocus(el) {
+  if (focusEl) focusEl.classList.remove('gpfocus');
+  focusEl = el;
+  if (el) { el.classList.add('gpfocus'); el.scrollIntoView({ block: 'nearest' }); }
+}
+
+function moveFocus(ov, dx, dy) {
+  const btns = visibleButtons(ov);
+  if (!btns.length) return;
+  if (!focusEl || !btns.includes(focusEl)) { setFocus(btns[0]); return; }
+  const c = (e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  const [fx, fy] = c(focusEl);
+  let best = null, bestScore = Infinity;
+  for (const b of btns) {
+    if (b === focusEl) continue;
+    const [bx, by] = c(b);
+    const ax = (bx - fx) * dx + (by - fy) * dy;      // distance along the pressed direction
+    if (ax <= 4) continue;
+    const off = Math.abs((bx - fx) * dy) + Math.abs((by - fy) * dx);   // sideways drift
+    const score = ax + off * 2;
+    if (score < bestScore) { bestScore = score; best = b; }
+  }
+  if (best) setFocus(best);
+}
+
+function padFrame() {
+  requestAnimationFrame(padFrame);
+  const now = performance.now();
+  const dt = Math.min(0.05, (now - lastPadTime) / 1000);
+  lastPadTime = now;
+  const pad = readPad();
+  if (!pad) { game.padAxis.x = 0; game.padAxis.z = 0; return; }
+  const axes = pad.axes || [];
+  const btn = (i) => !!pad.buttons[i];
+  const edge = (i) => btn(i) && !padPrev[i];
+  const lx = dz(axes[0] || 0), ly = dz(axes[1] || 0);
+  const rx = dz(axes[2] || 0), ry = dz(axes[3] || 0);
+
+  const ov = activeOverlay();
+  if (ov) {
+    game.padAxis.x = 0; game.padAxis.z = 0;
+    game.releaseJump();
+    menuRepeat -= dt;
+    const up = btn(12) || ly < -0.6, down = btn(13) || ly > 0.6, left = btn(14) || lx < -0.6, right = btn(15) || lx > 0.6;
+    const anyDir = up || down || left || right;
+    if (anyDir && menuRepeat <= 0) {
+      moveFocus(ov, right - left, down - up);
+      menuRepeat = padPrev.menuHeld ? 0.18 : 0.38;
+      padPrev.menuHeld = true;
+    } else if (!anyDir) { menuRepeat = 0; padPrev.menuHeld = false; }
+    if (!focusEl || !visibleButtons(ov).includes(focusEl)) setFocus(visibleButtons(ov)[0] || null);
+    if (edge(0) && focusEl) focusEl.click();
+    if (edge(1)) {   // B backs out of the level / shop menus
+      const closer = ov.querySelector('#levelsClose, #shopClose');
+      if (closer) closer.click();
+    }
+  } else {
+    if (focusEl) setFocus(null);
+    game.padAxis.x = lx;
+    game.padAxis.z = -ly;
+    game.padLook(rx, ry, dt);
+    if (edge(0)) game.pressJump();
+    if (!btn(0)) game.releaseJump();
+    if (edge(2) || edge(5) || edge(7) || edge(6)) game.pressFire();
+    if (edge(3)) game.respawn();
+    if (edge(9) || edge(8)) openLevels();
+    if (game.started) ui.hideHintOnce();
+  }
+  const held = padPrev.menuHeld;
+  padPrev = pad.buttons.map(Boolean);
+  padPrev.menuHeld = held;
+}
+requestAnimationFrame(padFrame);
