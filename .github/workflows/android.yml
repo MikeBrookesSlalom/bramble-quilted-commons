@@ -25,6 +25,12 @@ jobs:
           gradle-version: '8.7'
       - name: Check the game address is set
         run: grep -q '^https://' android/game-url.txt
+      - name: Create the signing key (first run only)
+        run: |
+          if [ ! -f android/bramble.keystore ]; then
+            keytool -genkeypair -keystore android/bramble.keystore -storepass bramble-tv -keypass bramble-tv \
+              -alias bramble -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=Bramble"
+          fi
       - name: Build the APK
         run: gradle -p android assembleDebug --no-daemon
       - name: Put the APK where the website can serve it
@@ -39,5 +45,5 @@ jobs:
         run: |
           git config user.name "github-actions"
           git config user.email "actions@users.noreply.github.com"
-          git add downloads/bramble.apk
+          git add downloads/bramble.apk android/bramble.keystore
           git diff --cached --quiet || (git commit -m "Build Android TV app" && git push)

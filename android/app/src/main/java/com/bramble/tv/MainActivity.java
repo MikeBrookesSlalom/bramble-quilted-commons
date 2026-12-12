@@ -10,6 +10,7 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -33,7 +34,13 @@ public class MainActivity extends Activity {
 
     private final float[] axes = new float[4];
     private final boolean[] btn = new boolean[17];
-    private String lastSent = "";
+    private volatile String padJson = "{\"axes\":[0,0,0,0],\"buttons\":[]}";
+
+    /** The page asks for the latest controller state once per frame (no queue to back up). */
+    private final class PadBridge {
+        @JavascriptInterface
+        public String state() { return padJson; }
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -68,6 +75,7 @@ public class MainActivity extends Activity {
                 if (!failed) push(true);
             }
         });
+        web.addJavascriptInterface(new PadBridge(), "AndroidPad");
         load();
     }
 
@@ -127,7 +135,7 @@ public class MainActivity extends Activity {
                 lastBack = now;
                 // let the game use it as "B" (closes menus), and warn about exiting
                 btn[1] = true; push(false);
-                btn[1] = false; web.postDelayed(() -> push(false), 120);
+                web.postDelayed(() -> { btn[1] = false; push(false); }, 150);
                 Toast.makeText(this, "Press Back again to leave Bramble", Toast.LENGTH_SHORT).show();
             }
             return true;
@@ -170,15 +178,12 @@ public class MainActivity extends Activity {
     }
 
     private void push(boolean force) {
-        StringBuilder sb = new StringBuilder("window.nativePad={axes:[");
-        for (int i = 0; i < 4; i++) sb.append(i > 0 ? "," : "").append(Math.round(axes[i] * 100) / 100f);
-        sb.append("],buttons:[");
+        StringBuilder sb = new StringBuilder("{\"axes\":[");
+        for (int i = 0; i < 4; i++) sb.append(i > 0 ? "," : "").append(axes[i]);
+        sb.append("],\"buttons\":[");
         for (int i = 0; i < btn.length; i++) sb.append(i > 0 ? "," : "").append(btn[i]);
-        sb.append("]};");
-        String js = sb.toString();
-        if (!force && js.equals(lastSent)) return;
-        lastSent = js;
-        web.evaluateJavascript(js, null);
+        sb.append("]}");
+        padJson = sb.toString();
     }
 
     /* ---------------- full screen ---------------- */

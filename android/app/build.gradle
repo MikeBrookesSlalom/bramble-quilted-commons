@@ -14,9 +14,19 @@ android {
         applicationId 'com.bramble.tv'
         minSdk 22
         targetSdk 34
-        versionCode 1
-        versionName '1.0'
+        versionCode 2
+        versionName '1.1'
         buildConfigField 'String', 'GAME_URL', '"' + gameUrl + '"'
+    }
+    // A fixed key (created once by the build workflow) so future updates install
+    // straight over the old app instead of needing an uninstall first.
+    signingConfigs {
+        debug {
+            storeFile file('../bramble.keystore')
+            storePassword 'bramble-tv'
+            keyAlias 'bramble'
+            keyPassword 'bramble-tv'
+        }
     }
     buildFeatures { buildConfig true }
     compileOptions {

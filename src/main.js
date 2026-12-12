@@ -344,8 +344,13 @@ let padPrev = [];
 let menuRepeat = 0;
 let lastPadTime = performance.now();
 
+let bridgeStr = '', bridgeObj = null;
 function readPad() {
-  if (window.nativePad) return window.nativePad;   // the Android TV app feeds this directly
+  if (window.AndroidPad) {   // the Android TV app: pull the freshest state, no event queue to lag behind
+    const s = window.AndroidPad.state();
+    if (s !== bridgeStr) { bridgeStr = s; try { bridgeObj = JSON.parse(s); } catch { bridgeObj = null; } }
+    return bridgeObj;
+  }
   const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
   if (pads.length) {
     const p = pads[0];

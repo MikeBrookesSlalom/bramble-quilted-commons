@@ -57,7 +57,10 @@ export class Game {
     this.time = 0;
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    // the TV app starts at 1x and scales itself up/down to hold a smooth frame rate
+    const maxRatio = window.AndroidPad ? 1 : Math.min(devicePixelRatio, 2);
+    this.quality = { ratio: maxRatio, max: maxRatio, ema: 1 / 60, cool: 3 };
+    this.renderer.setPixelRatio(maxRatio);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1000,14 +1003,39 @@ export class Game {
     this.camera.updateProjectionMatrix();
   }
 
+  // dynamic resolution: if frames are slow, draw fewer pixels (then shadows),
+  // and creep back up when there is headroom — slow frames feel like input lag
+  adaptQuality(dt) {
+    const q = this.quality;
+    q.ema = q.ema * 0.96 + Math.min(dt, 0.2) * 0.04;
+    q.cool -= dt;
+    if (q.cool > 0) return;
+    if (q.ema > 0.026) {
+      if (q.ratio > 0.55) {
+        q.ratio = Math.max(0.5, q.ratio * 0.85);
+        this.renderer.setPixelRatio(q.ratio);
+        this.renderer.setSize(innerWidth, innerHeight, false);
+      } else if (this.sun.castShadow) {
+        this.sun.castShadow = false;
+      }
+      q.cool = 2;
+    } else if (q.ema < 0.0175 && q.ratio < q.max) {
+      q.ratio = Math.min(q.max, q.ratio * 1.1);
+      this.renderer.setPixelRatio(q.ratio);
+      this.renderer.setSize(innerWidth, innerHeight, false);
+      q.cool = 8;
+    }
+  }
+
   render() {
     this.renderer.render(this.scene, this.camera);
   }
 
   loop = () => {
     requestAnimationFrame(this.loop);
-    const dt = Math.min(this.clock.getDelta(), 1 / 25);
-    if (this.started) this.update(dt);
+    const rawDt = this.clock.getDelta();
+    const dt = Math.min(rawDt, 1 / 25);
+    if (this.started) { this.update(dt); this.adaptQuality(rawDt); }
     else {
       this.time += dt;
       this.world.updateMovers(this.time);
