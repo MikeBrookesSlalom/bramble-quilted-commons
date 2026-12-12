@@ -25,9 +25,9 @@ const PLAYER_H = 1.55;
 
 // the Zipper Speedway plays by different rules: you build up momentum
 // (the "flow" meter) and your top speed climbs with it
-const RUN_BASE = 19;        // cruising top speed
-const RUN_BONUS = 10;       // extra top speed at full flow
-const RUN_ACCEL = 38;
+const RUN_BASE = 22;        // cruising top speed
+const RUN_BONUS = 12;       // extra top speed at full flow
+const RUN_ACCEL = 42;
 const RUN_ACCEL_AIR = 22;
 const RUN_FRICTION = 2.2;   // you coast a long way when you let go
 const RUN_STEER = 4.6;      // how fast you can carve a turn without losing speed
@@ -61,7 +61,7 @@ export const LEVELS = {
     spawn: [0, 0.2, 6],
     tempo: 152,
     speedrun: true,
-    medals: { gold: 42, silver: 60, bronze: 85 },   // seconds
+    medals: { gold: 65, silver: 85, bronze: 115 },   // seconds
     reward: (collected) => 260 + collected * 10,
   },
 };
@@ -138,6 +138,10 @@ export class Game {
     this.run = { started: false, t: 0 };
     this.fovKick = 0;
     this.camExtra = 0;
+    this.rail = null;       // loop / tube currently being run around
+    this.railS = 0;
+    this.railSpeed = 0;
+    this.railFrame = null;
 
     this.yaw = 0;          // camera behind the bear, looking down the level
     this.pitch = 0.22;
@@ -316,6 +320,10 @@ export class Game {
     this.sound.setMusicTempo(LEVELS[levelNumber].tempo || 112);
     this.speedrun = !!LEVELS[levelNumber].speedrun;
     this.flow = 0;
+    this.rail = null;
+    this.railFrame = null;
+    this.bear.rotation.set(0, 0, 0);
+    this.camera.up.set(0, 1, 0);
     this.run = { started: false, t: 0 };
     this.fovKick = 0;
     this.camExtra = 0;
@@ -666,6 +674,13 @@ export class Game {
     this.bear.visible = this.invuln <= 0 || Math.floor(this.time * 14) % 2 === 0;
     animateBear(this.bear, dt, { speed, grounded: this.grounded, vy: this.vel.y, time: this.time, idleTimer: this.idleTimer, hovering: this.flutterTimer > 0 });
 
+    if (this.rail && this.railFrame) {
+      // stand on the surface, whichever way up it is
+      const f = this.railFrame;
+      const right = new THREE.Vector3().crossVectors(f.n, f.t).normalize();
+      const fwd = new THREE.Vector3().crossVectors(right, f.n).normalize();
+      this.bear.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, f.n, fwd));
+    }
     const fx = this.bear.userData.fx;
     if (fx && fx.trail) this.emitTrail(dt, fx.trail, speed);
 
@@ -713,12 +728,65 @@ export class Game {
         this.particles.sparkle(new THREE.Vector3(r.x, r.y, r.z), 24);
       }
     }
+    if (!this.rail) {
+      for (const r of w.rails) {
+        const dx = p.x - r.entry.x, dz = p.z - r.entry.z;
+        if (Math.hypot(dx, dz) < 2.6 && Math.abs(p.y - r.entry.y) < 1.8 && this.time - r.last > 1.0 &&
+            this.vel.x * r.dir.x + this.vel.z * r.dir.z > 5) {
+          this.enterRail(r, Math.max(sp, r.minSpeed));
+          break;
+        }
+      }
+    }
     if (!this.won) {
       if (!this.run.started && sp > 2) this.run.started = true;
       if (this.run.started) this.run.t += dt;
     }
     this.fovKick = Math.max(0, this.fovKick - dt * 1.6);
     this.ui.setRun({ show: true, time: this.run.t, speed: sp, best: getBest(this.levelNumber), flow: this.flow });
+  }
+
+  // loops and tubes: glue the runner to the surface and slide along it
+  enterRail(rail, speed) {
+    this.rail = rail;
+    this.railS = 0;
+    this.railSpeed = Math.min(46, speed);
+    this.jumpBuffer = 0;
+    this.grounded = true;
+    this.groundCol = null;
+    this.canFlutter = true;
+    this.flutterTimer = 0;
+    this.yaw = Math.atan2(-rail.dir.x, -rail.dir.z);
+    this.fovKick = 0.8;
+    this.sound.boost();
+    this.railStep(0);
+  }
+
+  railStep(dt) {
+    const r = this.rail;
+    this.railSpeed = Math.min(46, this.railSpeed + 3 * dt);
+    this.railS += this.railSpeed * dt;
+    if (this.railS >= r.length) { this.exitRail(); return; }
+    const f = r.at(this.railS);
+    this.railFrame = f;
+    this.pos.copy(f.p);
+    this.vel.copy(f.t).multiplyScalar(this.railSpeed);
+    this.flow = Math.min(1, this.flow + dt / 1.5);
+  }
+
+  exitRail() {
+    const r = this.rail;
+    this.rail = null;
+    this.railFrame = null;
+    r.last = this.time;
+    this.pos.copy(r.pts[r.pts.length - 1]);
+    this.pos.y += 0.02;
+    this.vel.set(r.dir.x * this.railSpeed, 0, r.dir.z * this.railSpeed);
+    this.grounded = false;
+    this.flow = Math.max(this.flow, 0.85);
+    this.facing = Math.atan2(r.dir.x, r.dir.z);
+    this.bear.rotation.set(0, this.facing, 0);
+    this.fovKick = 0.6;
   }
 
   applyBoost(dx, dz, speed, up) {
@@ -784,7 +852,7 @@ export class Game {
         const step = (this.grounded ? RUN_ACCEL : RUN_ACCEL_AIR) * dt;
         if (dl > step) { v.x += (ax / dl) * step; v.z += (az / dl) * step; } else { v.x = tx; v.z = tz; }
       }
-      if (this.grounded && sp > cap * 0.8 && mag > 0.6) this.flow = Math.min(1, this.flow + dt / 2.2);
+      if (this.grounded && sp > cap * 0.8 && mag > 0.6) this.flow = Math.min(1, this.flow + dt / 1.8);
       else if (sp < cap * 0.4) this.flow = Math.max(0, this.flow - dt * 1.5);
       if (this.grounded && Math.random() < dt * 14 * (sp / cap)) this.particles.puff(this.pos.clone(), 1, 0xfff6ea, 0.8);
     } else if (this.grounded) {
@@ -796,6 +864,7 @@ export class Game {
   }
 
   handleMovement(dt) {
+    if (this.rail) { this.railStep(dt); return; }
     const k = this.keys;
     let ix = 0, iz = 0;
     if (k.has('KeyW') || k.has('ArrowUp')) iz += 1;
@@ -940,7 +1009,8 @@ export class Game {
       b.group.rotation.y += dt * 1.6;
       b.group.rotation.z = Math.sin(this.time * 2 + b.home.x) * 0.25;
       b.group.position.y = b.home.y + Math.sin(this.time * 2.2 + b.home.z) * 0.18;
-      if (b.group.position.distanceTo(this.pos.clone().setY(this.pos.y + 0.8)) < 1.35) {
+      const centre = this.rail && this.railFrame ? this.pos.clone().addScaledVector(this.railFrame.n, 0.8) : this.pos.clone().setY(this.pos.y + 0.8);
+      if (b.group.position.distanceTo(centre) < 1.5) {
         b.taken = true;
         b.group.visible = false;
         this.collected++;
@@ -1068,6 +1138,26 @@ export class Game {
   }
 
   updateCamera(dt) {
+    // the camera's own "up" follows the surface while running loops and tubes
+    const upT = this.rail && this.railFrame ? this.railFrame.n : new THREE.Vector3(0, 1, 0);
+    this.camera.up.lerp(upT, Math.min(1, dt * 5)).normalize();
+    if (this.rail && this.railFrame) {
+      const f = this.railFrame;
+      // sit behind the runner *along the surface* (a straight line back would cut through a loop's wall)
+      const back = Math.min(8.5, this.dist * 0.8 + this.camExtra * 0.5);
+      const fb = this.rail.at(this.railS - back);
+      const lift = this.railS < back ? 3.0 : 3.4;
+      const desired = fb.p.clone().addScaledVector(fb.n, lift);
+      const look = f.p.clone().addScaledVector(f.n, 1.2).addScaledVector(f.t, 4);
+      this.camPos.lerp(desired, 1 - Math.pow(0.0004, dt));
+      this.camLook.lerp(look, 1 - Math.pow(0.0004, dt));
+      this.camera.position.copy(this.camPos);
+      this.camera.lookAt(this.camLook);
+      const fov = 58 + 22 * Math.min(1, this.railSpeed / 40);
+      this.camera.fov += (fov - this.camera.fov) * Math.min(1, dt * 6);
+      this.camera.updateProjectionMatrix();
+      return;
+    }
     // while the boss is awake the camera gently swings to keep him in view
     // (any drag of the camera by the player pauses it for a moment)
     if (this.boss && this.boss.state === 'fight' && this.time - this.lastLook > 1.6) {
@@ -1145,6 +1235,9 @@ export class Game {
   respawn() {
     this.particles.puff(this.pos.clone(), 10, 0xffffff, 1.2);
     this.pos.copy(this.respawnPos);
+    this.rail = null;
+    this.railFrame = null;
+    this.bear.rotation.set(0, this.facing, 0);
     this.vel.set(0, 0, 0);
     this.flow = 0;
     this.grounded = false;

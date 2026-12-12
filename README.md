@@ -45,8 +45,10 @@ build momentum the longer you run flat out (the flow bar under the clock raises
 your top speed), you carve turns without losing speed, and you coast a long way
 when you let go. Dash pads (arrows) and dash rings fling you forward, springs
 launch you to the high road, and the camera swings round and widens its view as
-you go faster. The clock starts when you first move; finish under 42s for gold,
-60s for silver, 85s for bronze (bonus spools for each). Your best time is
+you go faster. It is long (about a minute at full tilt), with three loop-the-loops, a
+mega loop, and a speed tube that runs you up the wall and along the ceiling upside
+down. The clock starts when you first move; finish under 65s for gold,
+85s for silver, 115s for bronze (bonus spools for each). Your best time is
 saved. After the chequered flag you can start the whole game over — your spool
 balance and unlocked characters are never reset.
 

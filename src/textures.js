@@ -663,3 +663,28 @@ export function checkerCanvas() {
   }
   return c;
 }
+
+// the inside of a speed tube: dark cloth with glowing hoops and chevrons
+// pointing the way (canvas "up" is along the tube)
+export function pipeCanvas() {
+  const c = makeCanvas(256);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#2a1f55';
+  ctx.fillRect(0, 0, 256, 256);
+  const rand = mulberry32(31);
+  for (let i = 0; i < 600; i++) {
+    ctx.fillStyle = `rgba(255,255,255,${0.02 + rand() * 0.05})`;
+    ctx.fillRect(rand() * 256, rand() * 256, 2, 2 + rand() * 5);
+  }
+  ctx.fillStyle = '#39e6ff';
+  ctx.fillRect(0, 0, 256, 8);
+  ctx.fillStyle = '#ff4f9a';
+  ctx.fillRect(0, 128, 256, 5);
+  ctx.strokeStyle = 'rgba(255,224,102,0.8)';
+  ctx.lineWidth = 9;
+  for (const x of [64, 192]) {
+    ctx.beginPath(); ctx.moveTo(x - 28, 112); ctx.lineTo(x, 80); ctx.lineTo(x + 28, 112); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x - 28, 200); ctx.lineTo(x, 168); ctx.lineTo(x + 28, 200); ctx.stroke();
+  }
+  return c;
+}

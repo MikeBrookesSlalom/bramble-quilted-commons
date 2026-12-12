@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   knitCanvas, feltCanvas, weaveCanvas, quiltCanvas, threadCanvas,
-  fabricMaterial, makeTexture, blockCanvas, playmatCanvas, beltCanvas, roadCanvas, boostCanvas, checkerCanvas,
+  fabricMaterial, makeTexture, blockCanvas, playmatCanvas, beltCanvas, roadCanvas, boostCanvas, checkerCanvas, pipeCanvas,
 } from './textures.js';
 import { leafShape } from './leaves.js';
 
@@ -10,6 +10,43 @@ import { leafShape } from './leaves.js';
    patchwork meadow, a pond of felt, a pincushion, a tower of thread
    spools and a summit flower. Nothing here wants to hurt you.
 ------------------------------------------------------------------ */
+
+
+/* A rail is a surface the runner sticks to: a loop-the-loop or a tube you
+   run around the inside of — so upside-down sections need no special
+   physics. It is sampled into a table of points + surface normals (the
+   direction "up" for the runner), indexed by distance travelled. */
+export class Rail {
+  constructor(posFn, nFn, dir, { samples = 280, minSpeed = 24 } = {}) {
+    this.pts = [];
+    this.ns = [];
+    this.cum = [0];
+    for (let i = 0; i <= samples; i++) {
+      const u = i / samples;
+      this.pts.push(posFn(u));
+      this.ns.push(nFn(u).normalize());
+      if (i) this.cum.push(this.cum[i - 1] + this.pts[i].distanceTo(this.pts[i - 1]));
+    }
+    this.length = this.cum[samples];
+    this.dir = dir.clone();       // horizontal heading on the way in and out
+    this.entry = this.pts[0].clone();
+    this.minSpeed = minSpeed;
+    this.last = -9;
+  }
+
+  at(s) {
+    const N = this.pts.length - 1;
+    s = Math.min(Math.max(s, 0), this.length);
+    let lo = 0, hi = N;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (this.cum[mid] <= s) lo = mid; else hi = mid; }
+    const f = (s - this.cum[lo]) / ((this.cum[hi] - this.cum[lo]) || 1);
+    const p = this.pts[lo].clone().lerp(this.pts[hi], f);
+    const n = this.ns[lo].clone().lerp(this.ns[hi], f).normalize();
+    const a = this.pts[Math.max(0, lo - 1)], b = this.pts[Math.min(N, hi + 1)];
+    const t = b.clone().sub(a).normalize();
+    return { p, n, t };
+  }
+}
 
 export class World {
   constructor(scene, levelNumber = 1) {
@@ -34,6 +71,8 @@ export class World {
     this.arena = null;   // boss arena description, if this level has a boss
     this.boosts = [];    // dash pads: step on one and you are flung forward
     this.rings = [];     // dash rings: fly through for a mid-air burst of speed
+    this.rails = [];     // loop-the-loops and speed tubes: surfaces you run around, upside down included
+    this.botPath = [];   // waypoints for the automated run test
     if (levelNumber === 5) {
       this.mat = this.buildMaterialsLevel5();
       this.buildLevel5();
@@ -1901,6 +1940,7 @@ export class World {
       orange: plastic(0xff922b), purple: plastic(0x9775fa), dark: plastic(0x2b2d3a, 0.6), white: plastic(0xffffff, 0.4),
       glowPink: glow(0xff4f9a), glowCyan: glow(0x39e6ff), glowYellow: glow(0xffe066, 0.9),
       checker: new THREE.MeshStandardMaterial({ map: makeTexture(checkerCanvas(), 1), roughness: 0.6 }),
+      pipeTex: makeTexture(pipeCanvas(), 1),
     };
   }
 
@@ -1915,7 +1955,9 @@ export class World {
     const M = this.mat;
     const group = this.group;
     const posts = [];
+    const UP = new THREE.Vector3(0, 1, 0);
     const coin = (x, y, z) => this.addCollectible(x, y, z);
+    const wp = (x, z, jump = 0) => this.botPath.push([x, z, jump]);
 
     // a straight strip of road along one axis; returns its collider
     const road = (x1, z1, x2, z2, y, w, o = {}) => {
@@ -1947,7 +1989,7 @@ export class World {
     };
 
     // a dash pad lying on the road, pointing along (dx, dz)
-    const pad = (x, y, z, dx, dz, speed = 32, up = 0) => {
+    const pad = (x, y, z, dx, dz, speed = 36, up = 0) => {
       const g = new THREE.Group();
       const tex = makeTexture(boostCanvas(), 1);
       const m = new THREE.Mesh(new THREE.PlaneGeometry(6, 5), new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.75, roughness: 0.5 }));
@@ -1960,10 +2002,9 @@ export class World {
     };
 
     // a dash ring floating over the road: fly through for a burst of speed
-    const ring = (x, y, z, dx, dz, r = 4.2, speed = 36) => {
+    const ring = (x, y, z, dx, dz, r = 4.2, speed = 40) => {
       const g = new THREE.Group();
-      const t = new THREE.Mesh(new THREE.TorusGeometry(r, 0.4, 10, 36), M.glowYellow);
-      g.add(t);
+      g.add(new THREE.Mesh(new THREE.TorusGeometry(r, 0.4, 10, 36), M.glowYellow));
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2;
         const bead = new THREE.Mesh(new THREE.SphereGeometry(0.34, 8, 6), M.glowPink);
@@ -1976,16 +2017,110 @@ export class World {
       this.rings.push({ x, y, z, dx, dz, r, speed, last: -9, group: g });
     };
 
-    // a huge loop-the-loop hoop for the road to run through (looks great, you just run under it)
-    const hoop = (x, y, z, R = 7) => {
-      const t = new THREE.Mesh(new THREE.TorusGeometry(R, 0.7, 12, 44), M.purple);
-      t.position.set(x, y + R - 0.5, z);
-      t.castShadow = true;
-      group.add(t);
-      const inner = new THREE.Mesh(new THREE.TorusGeometry(R, 0.18, 8, 44), M.glowCyan);
-      inner.position.copy(t.position);
-      inner.position.z += 0.72;
-      group.add(inner);
+    // a strip of road swept along a rail (the surface of a loop)
+    const ribbon = (rail, side, w = 7, th = 0.6) => {
+      const N = rail.pts.length;
+      const i0 = Math.round(N * 0.012), i1 = N - 1 - i0;
+      const tp = [], tn = [], tu = [], ti = [];
+      const bp = [], bi = [];
+      for (let i = i0, k = 0; i <= i1; i++, k++) {
+        const p = rail.pts[i], n = rail.ns[i];
+        const L = p.clone().addScaledVector(side, w / 2), R = p.clone().addScaledVector(side, -w / 2);
+        const Lb = L.clone().addScaledVector(n, -th), Rb = R.clone().addScaledVector(n, -th);
+        tp.push(L.x, L.y, L.z, R.x, R.y, R.z);
+        tn.push(n.x, n.y, n.z, n.x, n.y, n.z);
+        const v = rail.cum[i] / 9;
+        tu.push(0, v, 1, v);
+        bp.push(L.x, L.y, L.z, R.x, R.y, R.z, Lb.x, Lb.y, Lb.z, Rb.x, Rb.y, Rb.z);
+        if (i < i1) {
+          const a = k * 2;
+          ti.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+          const b = k * 4, nb = b + 4;
+          // bottom, left wall, right wall
+          bi.push(b + 2, b + 3, nb + 2, b + 3, nb + 3, nb + 2);
+          bi.push(b, b + 2, nb, b + 2, nb + 2, nb);
+          bi.push(b + 1, b + 3, nb + 1, b + 3, nb + 3, nb + 1);
+        }
+      }
+      const topG = new THREE.BufferGeometry();
+      topG.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3));
+      topG.setAttribute('normal', new THREE.Float32BufferAttribute(tn, 3));
+      topG.setAttribute('uv', new THREE.Float32BufferAttribute(tu, 2));
+      topG.setIndex(ti);
+      const tex = M.roadTex.clone();
+      tex.needsUpdate = true;
+      const topM = new THREE.Mesh(topG, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.6 }));
+      const bodyG = new THREE.BufferGeometry();
+      bodyG.setAttribute('position', new THREE.Float32BufferAttribute(bp, 3));
+      bodyG.setIndex(bi);
+      bodyG.computeVertexNormals();
+      const bodyM = new THREE.Mesh(bodyG, new THREE.MeshStandardMaterial({ color: 0x2a2145, roughness: 0.85, side: THREE.DoubleSide, emissive: 0x2a2145, emissiveIntensity: 0.5 }));
+      group.add(topM, bodyM);
+      // neon edges
+      for (const [s, mat] of [[1, M.glowCyan], [-1, M.glowPink]]) {
+        const pts = [];
+        for (let i = i0; i <= i1; i += 4) pts.push(rail.pts[i].clone().addScaledVector(side, s * w / 2).addScaledVector(rail.ns[i], 0.12));
+        group.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 140, 0.15, 6), mat));
+      }
+    };
+
+    // a loop-the-loop in the road ahead: run in fast, come out the other side
+    const loop = (x, y, z, R) => {
+      const d = new THREE.Vector3(0, 0, -1);
+      const side = new THREE.Vector3().crossVectors(UP, d);
+      const start = new THREE.Vector3(x, y, z);
+      const rail = new Rail(
+        (u) => { const a = u * Math.PI * 2; return start.clone().addScaledVector(d, R * Math.sin(a)).addScaledVector(UP, R - R * Math.cos(a)); },
+        (u) => { const a = u * Math.PI * 2; return d.clone().multiplyScalar(-Math.sin(a)).addScaledVector(UP, Math.cos(a)); },
+        d, { minSpeed: 24 }
+      );
+      this.rails.push(rail);
+      ribbon(rail, side);
+      // a coin trail round the inside
+      for (let k = 1; k < 9; k++) {
+        const f = rail.at(rail.length * (k / 9));
+        coin(f.p.x + f.n.x * 0.9, f.p.y + f.n.y * 0.9, f.p.z + f.n.z * 0.9);
+      }
+      // two big arrows on the road leading in
+      pad(x, y, z + 7, 0, -1, 34);
+    };
+
+    // a speed tube: the track rolls up the wall, along the ceiling and back down
+    const tube = (x, y, z, R, len) => {
+      const d = new THREE.Vector3(0, 0, -1);
+      const side = new THREE.Vector3().crossVectors(UP, d);
+      const A = new THREE.Vector3(x, y, z);
+      const ss = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
+      const phi = (u) => Math.PI * (ss((u - 0.1) / 0.28) + ss((u - 0.62) / 0.28));
+      const rail = new Rail(
+        (u) => { const f = phi(u); return A.clone().addScaledVector(d, u * len).addScaledVector(UP, R - R * Math.cos(f)).addScaledVector(side, -R * Math.sin(f)); },
+        (u) => { const f = phi(u); return UP.clone().multiplyScalar(Math.cos(f)).addScaledVector(side, Math.sin(f)); },
+        d, { samples: 360, minSpeed: 24 }
+      );
+      this.rails.push(rail);
+      const tex = M.pipeTex.clone();
+      tex.needsUpdate = true;
+      tex.repeat.set(6, len / 16);
+      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(R, R, len, 36, 1, true), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.7 }));
+      pipe.rotation.x = Math.PI / 2;
+      pipe.position.set(x, y + R, z - len / 2);
+      group.add(pipe);
+      for (let a = 0; a <= len; a += 15) {
+        const hoop = new THREE.Mesh(new THREE.TorusGeometry(R + 0.04, 0.22, 8, 40), a % 30 ? M.glowPink : M.glowCyan);
+        hoop.position.set(x, y + R, z - a);
+        group.add(hoop);
+      }
+      const lipMat = M.purple;
+      for (const a of [0, len]) {
+        const lip = new THREE.Mesh(new THREE.TorusGeometry(R + 0.2, 0.6, 10, 40), lipMat);
+        lip.position.set(x, y + R, z - a);
+        lip.castShadow = true;
+        group.add(lip);
+      }
+      for (let k = 1; k < 14; k++) {
+        const f = rail.at(rail.length * (k / 14));
+        coin(f.p.x + f.n.x * 1.0, f.p.y + f.n.y * 1.0, f.p.z + f.n.z * 1.0);
+      }
     };
 
     const spring = (x, y, z, bounce) => {
@@ -2023,89 +2158,126 @@ export class World {
     road(0, 9, 0, -24, 0, 16, { posts: false });
     gate(0, 0, 3, 7.5, false);
     this.addCheckpoint(0, 0, 4, 'The Starting Grid').active = true;
-    pad(0, 0, -14, 0, -1, 30);
+    pad(0, 0, -14, 0, -1, 34);
 
-    /* --- 2. the long straight (build up speed, hit the pads) --- */
-    road(0, -24, 0, -120, 0, 9);
-    for (const z of [-46, -82, -108]) pad(0, 0, z, 0, -1, 33);
-    for (let z = -32; z >= -112; z -= 8) coin(Math.sin(z * 0.2) * 2.4, 1.3, z);
+    /* --- 2. the long straight (build up speed, hit the pads, thread the rings) --- */
+    road(0, -24, 0, -200, 0, 9);
+    for (const z of [-50, -92, -134, -178]) pad(0, 0, z, 0, -1, 38);
+    ring(0, 3.6, -112, 0, -1, 4.4, 42);
+    for (let z = -32; z >= -194; z -= 8) coin(Math.sin(z * 0.2) * 2.4, 1.3, z);
+    wp(0, -60); wp(0, -197.8, 1);
 
     /* --- 3. the tape-measure hops --- */
-    const tape = [];
-    for (let i = 0; i < 4; i++) {
-      const z0 = -134 - 24 * i;
-      tape.push(road(0, z0, 0, z0 - 14, 0, 5.2, { posts: false }));
-      pad(0, 0, z0 - 3, 0, -1, 30);
-      coin(0, 1.4, z0 - 8);
-      coin(0, 3.6, z0 - 19);
+    for (let i = 0; i < 6; i++) {
+      const z0 = -216 - 30 * i;
+      road(0, z0, 0, z0 - 16, 0, 5.2, { posts: false });
+      pad(0, 0, z0 - 3.5, 0, -1, 38);
+      coin(0, 1.4, z0 - 9);
+      coin(0, 3.8, z0 - 23);
+      wp(0, z0 - 14.2, 1);
     }
-    this.addCheckpoint(2.2, 0, -165, 'Tape Measure Hops');
+    this.addCheckpoint(2.2, 0, -284, 'Tape Measure Hops');
 
     /* --- 4. needle corner: a hard right onto the east road --- */
-    road(0, -230, 0, -254, 0, 18);
-    this.addCheckpoint(-3, 0, -236, 'Needle Corner');
-    pad(4, 0, -242, 1, 0, 32);
-    road(8, -242, 94, -242, 0, 9);
-    pad(24, 0, -242, 1, 0, 33);
-    pad(48, 0, -242, 1, 0, 33);
-    for (let x = 18; x < 90; x += 8) coin(x, 1.3, -242 + Math.sin(x * 0.25) * 2.4);
+    const CZ = -408;
+    road(0, -396, 0, -420, 0, 18);
+    this.addCheckpoint(-3, 0, -402, 'Needle Corner');
+    wp(0, CZ + 2); wp(30, CZ);
+    pad(4, 0, CZ, 1, 0, 38);
+    road(8, CZ, 150, CZ, 0, 9);
+    for (const x of [26, 62, 124]) pad(x, 0, CZ, 1, 0, 38);
+    ring(100, 3.8, CZ, 1, 0, 4.4, 42);
+    for (let x = 18; x < 146; x += 8) coin(x, 1.3, CZ + Math.sin(x * 0.25) * 2.4);
     // a conveyor belt that shoves you along even faster
-    const belt = this.addBox(66, 0.0, -242, 22, 0.6, 9, M.dark);
-    belt.conveyor = { x: 13, z: 0 };
+    const belt = this.addBox(83, 0.0, CZ, 26, 0.6, 9, M.dark);
+    belt.conveyor = { x: 14, z: 0 };
     const btex = makeTexture(beltCanvas(), 1);
-    btex.repeat.set(22 / 1.92, 9 / 1.92);
-    const btop = new THREE.Mesh(new THREE.PlaneGeometry(22, 9), new THREE.MeshStandardMaterial({ map: btex, roughness: 0.8, emissive: 0x332200, emissiveIntensity: 0.4 }));
+    btex.repeat.set(26 / 1.92, 9 / 1.92);
+    const btop = new THREE.Mesh(new THREE.PlaneGeometry(26, 9), new THREE.MeshStandardMaterial({ map: btex, roughness: 0.8, emissive: 0x332200, emissiveIntensity: 0.4 }));
     btop.rotation.x = -Math.PI / 2;
     btop.position.y = 0.31;
     belt.mesh.add(btop);
-    this.belts.push({ tex: btex, speed: 13 });
-    pad(86, 0, -242, 1, 0, 34);
+    this.belts.push({ tex: btex, speed: 14 });
+    wp(146, CZ);
     // the springboard that flings you up to the high road
-    spring(96.5, 0, -242, 33);
-    ring(112, 15, -242, 1, 0, 5.4, 34);
-    coin(104, 12, -242);
-    coin(120, 17, -242);
+    spring(152.5, 0, CZ, 33);
+    ring(170, 15, CZ, 1, 0, 5.6, 40);
+    coin(160, 12, CZ);
+    coin(180, 17, CZ);
 
     /* --- 5. the high road, then the staircase down --- */
-    road(118, -242, 170, -242, 14, 40);
-    this.addCheckpoint(140, 14, -242, 'The High Road');
+    const HX = 205;
+    road(HX - 27, CZ, HX + 27, CZ, 14, 70);
+    this.addCheckpoint(HX - 4, 14, CZ, 'The High Road');
+    wp(HX, CZ - 8);
+    const stairLen = (-654 - (CZ - 35)) / 8 * -1;
     for (let i = 0; i < 8; i++) {
       const y = 14 - 2 * i;
-      road(144, -262 - 20 * i, 144, -282 - 20 * i, y, 9);
-      if (i === 1 || i === 4 || i === 6) pad(144, y, -272 - 20 * i, 0, -1, 33);
-      if (i % 2 === 0) coin(144 + (i % 4 ? 2 : -2), y + 1.4, -272 - 20 * i);
+      const za = CZ - 35 - stairLen * i, zb = za - stairLen;
+      // the first flights are wide: you arrive carrying a lot of sideways speed
+      const sx = i < 3 ? HX + 8 : i < 5 ? HX + 3 : HX, sw = i < 3 ? 24 : i < 5 ? 14 : 9;
+      road(sx, za, sx, zb, y, sw);
+      if (i % 2 === 1) pad(sx, y, (za + zb) / 2, 0, -1, 40);
+      if (i % 2 === 0) coin(HX + (i % 4 ? 2 : -2), y + 1.4, (za + zb) / 2);
     }
+    let zc = -654;
+    wp(HX, zc + 6);
 
-    /* --- 6. loop land --- */
-    road(144, -422, 144, -526, 0, 9);
-    this.addCheckpoint(146, 0, -428, 'Loop Land');
-    for (const z of [-446, -476, -506]) {
-      hoop(144, 0, z);
-      ring(144, 3.2, z, 0, -1, 4.2, 37);
-      for (let a = 0; a < 4; a++) coin(144 + Math.sin(a * 1.7) * 2, 1.4 + a * 0.5, z - 6 - a * 3);
-    }
+    /* --- 6. loop land: three loop-the-loops, back to back --- */
+    road(HX, zc, HX, zc - 30, 0, 9);
+    this.addCheckpoint(HX + 2, 0, zc - 6, 'Loop Land');
+    loop(HX, 0, zc - 30, 7);
+    road(HX, zc - 30, HX, zc - 68, 0, 9);
+    loop(HX, 0, zc - 68, 9.5);
+    road(HX, zc - 68, HX, zc - 116, 0, 9);
+    loop(HX, 0, zc - 116, 7);
+    road(HX, zc - 116, HX, zc - 156, 0, 9);
+    pad(HX, 0, zc - 140, 0, -1, 40);
+    zc -= 156;   // -810
+    wp(HX, zc + 1.7, 1);
 
     /* --- 7. the spool swingers --- */
-    road(144, -538, 144, -550, 0, 9, { posts: false });
-    this.addCheckpoint(146, 0, -544, 'Spool Swingers');
-    [[-558, 0], [-572, 1.6], [-586, 3.2]].forEach(([z, ph]) => {
-      const c = road(144, z + 4, 144, z - 4, 0, 10, { move: { axis: 'x', amp: 4, speed: 1.1, phase: ph }, thick: 1.2 });
+    road(HX, zc - 18, HX, zc - 30, 0, 9, { posts: false });
+    this.addCheckpoint(HX + 2, 0, zc - 24, 'Spool Swingers');
+    wp(HX, zc - 30 + 1.2, 1);
+    const swingers = [];
+    [-848, -864, -880].forEach((z, i) => {
+      const c = road(HX, z + 4, HX, z - 4, 0, 10, { move: { axis: 'x', amp: 4, speed: 1.1, phase: i * 1.6 }, thick: 1.2 });
       const wheel = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 0.3, 18), M.glowYellow);
       wheel.position.y = 0.7;
       c.mesh.add(wheel);
-      coin(144, 3.2, z);
+      coin(HX, 3.2, z);
+      wp(HX, z - 4 + 1.2, 1);
+      swingers.push(z);
     });
-    road(144, -594, 144, -606, 0, 9, { posts: false });
-    this.addCheckpoint(146, 0, -600, 'The Home Straight');
+    this.swingers = swingers;
+    road(HX, -888, HX, -900, 0, 9, { posts: false });
+    this.addCheckpoint(HX + 2, 0, -894, 'Past The Swingers');
 
-    /* --- 8. the home straight and the last great leap --- */
-    road(144, -606, 144, -706, 0, 9);
-    for (const z of [-614, -629, -644]) pad(144, 0, z, 0, -1, 40);
-    for (let z = -616; z > -700; z -= 7) coin(144 + Math.sin(z * 0.3) * 2.6, 1.4, z);
-    spring(144, 0, -708.5, 20);
-    road(144, -728, 144, -778, 0, 22);
-    gate(144, 0, -740, 11, true);
-    for (const s of [-1, 1]) for (let i = 0; i < 5; i++) coin(144 + s * 6, 1.4, -730 - i * 3);
+    /* --- 8. the speed tube: up the wall, along the ceiling, back down --- */
+    road(HX, -900, HX, -940, 0, 9);
+    pad(HX, 0, -925, 0, -1, 42);
+    this.addCheckpoint(HX - 2, 0, -918, 'The Speed Tube');
+    tube(HX, 0, -940, 7, 110);
+    road(HX, -1050, HX, -1100, 0, 9);
+    for (const z of [-1062, -1080]) pad(HX, 0, z, 0, -1, 44);
+    wp(HX, -1100);
+
+    /* --- 9. the mega loop --- */
+    this.addCheckpoint(HX + 2, 0, -1058, 'Mega Loop Run-up');
+    road(HX, -1100, HX, -1150, 0, 9);
+    loop(HX, 0, -1130, 14);
+    road(HX, -1150, HX, -1210, 0, 9);
+    for (const z of [-1160, -1180]) pad(HX, 0, z, 0, -1, 46);
+    this.addCheckpoint(HX + 2, 0, -1156, 'The Home Straight');
+    for (let z = -1164; z > -1206; z -= 7) coin(HX + Math.sin(z * 0.3) * 2.6, 1.4, z);
+
+    /* --- 10. the last great leap --- */
+    spring(HX, 0, -1212.5, 22);
+    road(HX, -1236, HX, -1290, 0, 24);
+    gate(HX, 0, -1248, 12, true);
+    for (const s of [-1, 1]) for (let i = 0; i < 5; i++) coin(HX + s * 7, 1.4, -1240 - i * 3);
+    wp(HX, -1280);
 
     // the trophy at the very end — a giant golden thimble
     const trophy = new THREE.Group();
@@ -2118,11 +2290,11 @@ export class World {
     band.position.y = 0.25;
     trophy.add(cup, dome, band);
     trophy.scale.setScalar(2.2);
-    trophy.position.set(144, 0.4, -764);
+    trophy.position.set(HX, 0.4, -1272);
     group.add(trophy);
     this.goal = {
-      group: trophy, pos: new THREE.Vector3(144, 1, -764), reached: false,
-      test: (p) => p.z < -740 && Math.abs(p.x - 144) < 11.5 && p.y > -1 && p.y < 7,
+      group: trophy, pos: new THREE.Vector3(HX, 1, -1272), reached: false,
+      test: (p) => p.z < -1248 && Math.abs(p.x - HX) < 12.5 && p.y > -1 && p.y < 7,
     };
 
     /* --- scenery: posts, clouds, floating giants --- */
@@ -2138,7 +2310,7 @@ export class World {
     group.add(postMesh, lampMesh);
 
     const rand = (a, b) => a + Math.random() * (b - a);
-    const pathPts = [[0, -60], [0, -170], [20, -242], [90, -242], [144, -300], [144, -420], [144, -520], [144, -600], [144, -720]];
+    const pathPts = [[0, -80], [0, -250], [0, -380], [60, CZ], [140, CZ], [HX, -520], [HX, -700], [HX, -850], [HX, -1000], [HX, -1120], [HX, -1250]];
     for (const [px, pz] of pathPts) {
       for (let k = 0; k < 3; k++) {
         const c = this.cloud(px + rand(-60, 60), rand(-34, -16), pz + rand(-40, 40), rand(4, 7));
@@ -2147,18 +2319,18 @@ export class World {
     }
     // big spools and buttons drifting by the track — the speed has to be seen against something
     const giantMats = [M.red, M.blue, M.yellow, M.green, M.orange, M.purple];
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0; i < 40; i++) {
       const [px, pz] = pathPts[i % pathPts.length];
       const side = i % 2 ? 1 : -1;
       const r = rand(5, 11);
       const g = new THREE.Mesh(new THREE.CylinderGeometry(r, r, rand(1.5, 3), 24), giantMats[i % giantMats.length]);
-      g.position.set(px + side * rand(28, 60), rand(-6, 22), pz + rand(-50, 50));
+      g.position.set(px + side * rand(30, 62), rand(-6, 24), pz + rand(-60, 60));
       g.rotation.set(rand(0, 1.6), 0, rand(0, 1.6));
       g.userData.spin = rand(0.002, 0.006);
       g.castShadow = false;
       group.add(g);
       this.spinners.push(g);
     }
-    this.speedrun = true;
   }
+
 }
