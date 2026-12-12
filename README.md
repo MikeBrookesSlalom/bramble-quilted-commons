@@ -38,7 +38,16 @@ gets faster at two-thirds and one-third health. You have three hearts; get
 knocked out and you restart at the arena door, but he doesn't heal past the
 phase you reached. Twelve foam rockets and his key stops turning — and a
 secret friend joins you (see below). Finishing level 4 pays the most spools
-of all and offers the choice to start the whole game over — your spool
+of all and opens a fifth level.
+
+**Level 5 — The Zipper Speedway** is the speed run. The physics change: you
+build momentum the longer you run flat out (the flow bar under the clock raises
+your top speed), you carve turns without losing speed, and you coast a long way
+when you let go. Dash pads (arrows) and dash rings fling you forward, springs
+launch you to the high road, and the camera swings round and widens its view as
+you go faster. The clock starts when you first move; finish under 42s for gold,
+60s for silver, 85s for bronze (bonus spools for each). Your best time is
+saved. After the chequered flag you can start the whole game over — your spool
 balance and unlocked characters are never reset.
 
 Finish a run and you earn spools of thread — spend them in the Yarn Shop

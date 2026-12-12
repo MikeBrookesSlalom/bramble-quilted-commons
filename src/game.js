@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { World } from './level.js';
 import { createBear, animateBear, bearLandSquash } from './bear.js';
 import { findCharacter } from './characters.js';
-import { getSelected, setSelected, addCurrency, unlock, getUnlocked } from './progress.js';
-import { skyTexture, nightSkyTexture, autumnSkyTexture, toySkyTexture } from './textures.js';
+import { getSelected, setSelected, addCurrency, unlock, getUnlocked, getBest, setBest } from './progress.js';
+import { skyTexture, nightSkyTexture, autumnSkyTexture, toySkyTexture, speedSkyTexture } from './textures.js';
 import { Weapon } from './weapon.js';
 import { Boss, BOSS_NAME } from './boss.js';
 import { LeafField } from './leaves.js';
@@ -22,6 +22,16 @@ const ACCEL_AIR = 26;
 const FRICTION = 14;
 const PLAYER_R = 0.42;
 const PLAYER_H = 1.55;
+
+// the Zipper Speedway plays by different rules: you build up momentum
+// (the "flow" meter) and your top speed climbs with it
+const RUN_BASE = 19;        // cruising top speed
+const RUN_BONUS = 10;       // extra top speed at full flow
+const RUN_ACCEL = 38;
+const RUN_ACCEL_AIR = 22;
+const RUN_FRICTION = 2.2;   // you coast a long way when you let go
+const RUN_STEER = 4.6;      // how fast you can carve a turn without losing speed
+const RUN_OVERSPEED_DECAY = 11;
 
 // per-level metadata: spawn point, display name, and the spool reward
 // formula for finishing it
@@ -46,8 +56,16 @@ export const LEVELS = {
     spawn: [0, 0.2, 6],
     reward: (collected) => 220 + collected * 15,
   },
+  5: {
+    name: 'The Zipper Speedway',
+    spawn: [0, 0.2, 6],
+    tempo: 152,
+    speedrun: true,
+    medals: { gold: 42, silver: 60, bronze: 85 },   // seconds
+    reward: (collected) => 260 + collected * 10,
+  },
 };
-export const LAST_LEVEL = 4;
+export const LAST_LEVEL = 5;
 const MAX_HEARTS = 3;
 
 export class Game {
@@ -115,6 +133,11 @@ export class Game {
     this.aimHold = 0;       // seconds the bear keeps facing the crosshair after firing
     this.lastLook = -99;    // last time the player dragged the camera
     this.heartsShown = false;
+    this.speedrun = false;  // level 5: sprint physics, timer, speed camera
+    this.flow = 0;          // 0..1 momentum meter that raises top speed
+    this.run = { started: false, t: 0 };
+    this.fovKick = 0;
+    this.camExtra = 0;
 
     this.yaw = 0;          // camera behind the bear, looking down the level
     this.pitch = 0.22;
@@ -202,6 +225,20 @@ export class Game {
       this.fill.color.set(0xffbe82);
       this.fill.intensity = 0.42;
       this.renderer.toneMappingExposure = 1.08;
+    } else if (levelNumber === 5) {
+      // a blazing sunset over the speedway
+      const sky = speedSkyTexture();
+      this.scene.background = sky;
+      this.sky = sky;
+      this.scene.fog = new THREE.FogExp2(0xf4a6b8, 0.0016);
+      this.sun.color.set(0xffb98a);
+      this.sun.intensity = 2.3;
+      this.hemi.color.set(0xffd0e6);
+      this.hemi.groundColor.set(0x8f5aa8);
+      this.hemi.intensity = 0.95;
+      this.fill.color.set(0x9a7bff);
+      this.fill.intensity = 0.5;
+      this.renderer.toneMappingExposure = 1.05;
     } else if (levelNumber === 4) {
       // a bright, primary-coloured playroom
       const sky = toySkyTexture();
@@ -276,7 +313,16 @@ export class Game {
     this.aimHold = 0;
     this.heartsShown = false;
     this.bear.userData.bazooka && (this.bear.userData.bazooka.visible = false);
-    this.sound.setMusicTempo(112);
+    this.sound.setMusicTempo(LEVELS[levelNumber].tempo || 112);
+    this.speedrun = !!LEVELS[levelNumber].speedrun;
+    this.flow = 0;
+    this.run = { started: false, t: 0 };
+    this.fovKick = 0;
+    this.camExtra = 0;
+    this.camera.fov = 58;
+    this.camera.updateProjectionMatrix();
+    this.ui.setRun({ show: this.speedrun, time: 0, speed: 0, best: this.speedrun ? getBest(levelNumber) : null });
+    if (this.speedrun) setTimeout(() => { if (this.levelNumber === levelNumber && !this.run.started) this.ui.toast('Hold forward to build speed — hit the arrow pads!'); }, 3200);
     this.ui.setBoss({ show: false });
     this.ui.setHearts({ show: false, n: MAX_HEARTS });
     this.ui.setArmed(false);
@@ -591,6 +637,7 @@ export class Game {
     }
 
     this.handleMovement(dt);
+    if (this.speedrun) this.updateRun(dt);
     this.handlePickups(dt);
     this.updateCombat(dt);
     this.updateProps(dt);
@@ -644,6 +691,49 @@ export class Game {
     this.sun.target.updateMatrixWorld();
   }
 
+  // dash pads, dash rings, the run clock and the speedometer
+  updateRun(dt) {
+    const w = this.world, p = this.pos;
+    const sp = Math.hypot(this.vel.x, this.vel.z);
+    for (const b of w.boosts) {
+      const rx = p.x - b.x, rz = p.z - b.z;
+      const along = rx * b.dx + rz * b.dz, across = -rx * b.dz + rz * b.dx;
+      if (Math.abs(along) < b.len / 2 + 0.3 && Math.abs(across) < b.w / 2 && Math.abs(p.y - b.y) < 1.6 && this.time - b.last > 0.35) {
+        b.last = this.time;
+        this.applyBoost(b.dx, b.dz, b.speed, b.up);
+      }
+    }
+    for (const r of w.rings) {
+      const rx = p.x - r.x, rz = p.z - r.z, ry = p.y + 0.8 - r.y;
+      const along = rx * r.dx + rz * r.dz;
+      const perp2 = rx * rx + rz * rz - along * along + ry * ry;
+      if (Math.abs(along) < 1.6 && perp2 < r.r * r.r && this.time - r.last > 0.5) {
+        r.last = this.time;
+        this.applyBoost(r.dx, r.dz, r.speed, 0);
+        this.particles.sparkle(new THREE.Vector3(r.x, r.y, r.z), 24);
+      }
+    }
+    if (!this.won) {
+      if (!this.run.started && sp > 2) this.run.started = true;
+      if (this.run.started) this.run.t += dt;
+    }
+    this.fovKick = Math.max(0, this.fovKick - dt * 1.6);
+    this.ui.setRun({ show: true, time: this.run.t, speed: sp, best: getBest(this.levelNumber), flow: this.flow });
+  }
+
+  applyBoost(dx, dz, speed, up) {
+    const along = this.vel.x * dx + this.vel.z * dz;
+    const s = Math.max(speed, along);
+    this.vel.x = dx * s;
+    this.vel.z = dz * s;
+    if (up) this.vel.y = Math.max(this.vel.y, up);
+    this.flow = Math.max(this.flow, 0.75);
+    this.fovKick = 1;
+    this.addShake(0.35);
+    this.sound.boost();
+    this.particles.puff(this.pos.clone(), 14, 0xffe066, 2.4);
+  }
+
   updateCombat(dt) {
     this.invuln = Math.max(0, this.invuln - dt);
     this.shake = Math.max(0, this.shake - dt * 2.2);
@@ -670,6 +760,41 @@ export class Game {
     }
   }
 
+  // sprint physics: momentum, carving turns and long coasting
+  runMovement(dt, wx, wz, mag) {
+    const v = this.vel;
+    const locked = this.won && this.time - this.winTime < 2.5;
+    if (locked) mag = 0;
+    const cap = RUN_BASE + RUN_BONUS * this.flow;
+    const sp = Math.hypot(v.x, v.z);
+    if (mag > 0) {
+      const ux = wx / mag, uz = wz / mag;
+      const aligned = sp > 0.5 && (v.x * ux + v.z * uz) / sp > 0.3;
+      if (sp > cap * 1.02 && aligned) {
+        // over the limit (a boost): carve the heading, bleed speed slowly
+        const k = Math.min(1, dt * (this.grounded ? RUN_STEER : RUN_STEER * 0.6));
+        let nx = v.x / sp + (ux - v.x / sp) * k, nz = v.z / sp + (uz - v.z / sp) * k;
+        const nl = Math.hypot(nx, nz) || 1;
+        const ns = Math.max(cap, sp - RUN_OVERSPEED_DECAY * dt);
+        v.x = (nx / nl) * ns;
+        v.z = (nz / nl) * ns;
+      } else {
+        const tx = ux * cap * Math.min(1, mag), tz = uz * cap * Math.min(1, mag);
+        const ax = tx - v.x, az = tz - v.z, dl = Math.hypot(ax, az);
+        const step = (this.grounded ? RUN_ACCEL : RUN_ACCEL_AIR) * dt;
+        if (dl > step) { v.x += (ax / dl) * step; v.z += (az / dl) * step; } else { v.x = tx; v.z = tz; }
+      }
+      if (this.grounded && sp > cap * 0.8 && mag > 0.6) this.flow = Math.min(1, this.flow + dt / 2.2);
+      else if (sp < cap * 0.4) this.flow = Math.max(0, this.flow - dt * 1.5);
+      if (this.grounded && Math.random() < dt * 14 * (sp / cap)) this.particles.puff(this.pos.clone(), 1, 0xfff6ea, 0.8);
+    } else if (this.grounded) {
+      const damp = Math.max(0, 1 - (locked ? 3 : RUN_FRICTION) * dt);
+      v.x *= damp;
+      v.z *= damp;
+      this.flow = Math.max(0, this.flow - dt * 0.6);
+    }
+  }
+
   handleMovement(dt) {
     const k = this.keys;
     let ix = 0, iz = 0;
@@ -690,8 +815,11 @@ export class Game {
     const mag = Math.hypot(wx, wz);
     if (mag > 1) { wx /= mag; wz /= mag; }
 
+    if (this.speedrun) { this.runMovement(dt, wx, wz, mag); }
     const accel = this.grounded ? ACCEL_GROUND : ACCEL_AIR;
-    if (mag > 0) {
+    if (this.speedrun) {
+      // handled above
+    } else if (mag > 0) {
       this.vel.x += wx * accel * dt;
       this.vel.z += wz * accel * dt;
       const sp = Math.hypot(this.vel.x, this.vel.z);
@@ -845,7 +973,8 @@ export class Game {
     // in both levels) — deriving the bob's base from that keeps this
     // level-agnostic instead of assuming level 1's summit height
     goal.group.position.y = (goal.pos.y - 0.6) + Math.sin(this.time * 1.6) * 0.14;
-    if (!goal.reached && goal.pos.distanceTo(this.pos) < 2.6) {
+    const hit = goal.test ? goal.test(this.pos) : goal.pos.distanceTo(this.pos) < 2.6;
+    if (!goal.reached && hit) {
       goal.reached = true;
       this.finishLevel(goal.pos.clone());
     }
@@ -857,7 +986,17 @@ export class Game {
     this.won = true;
     this.winTime = this.time;
     const level = LEVELS[this.levelNumber];
-    const earned = level.reward(this.collected);
+    let earned = level.reward(this.collected);
+    if (level.speedrun) {
+      const t = this.run.t;
+      const medal = t <= level.medals.gold ? 'gold' : t <= level.medals.silver ? 'silver' : t <= level.medals.bronze ? 'bronze' : null;
+      const prev = getBest(this.levelNumber);
+      const newBest = prev == null || t < prev;
+      if (newBest) setBest(this.levelNumber, t);
+      earned += { gold: 150, silver: 90, bronze: 40 }[medal] || 0;
+      extra = { time: t, medal, newBest, best: newBest ? t : prev, medals: level.medals, ...extra };
+      this.ui.setRun({ show: true, time: t, speed: 0, best: newBest ? t : prev });
+    }
     const totalCurrency = addCurrency(earned);
     this.particles.confetti(at, 220);
     this.sound.fanfare();
@@ -941,12 +1080,30 @@ export class Game {
       this.pitch += (0.44 - this.pitch) * Math.min(1, dt * 1.2);
       if (this.dist < 13) this.dist += (13 - this.dist) * Math.min(1, dt * 1.2);
     }
+    let spd = 0;
+    if (this.speedrun) {
+      spd = Math.hypot(this.vel.x, this.vel.z);
+      // the camera swings round to stay behind wherever you are heading,
+      // unless you are steering it yourself
+      if (spd > 7 && this.time - this.lastLook > 1.0) {
+        const want = Math.atan2(-this.vel.x, -this.vel.z);
+        let d = want - this.yaw;
+        while (d > Math.PI) d -= Math.PI * 2;
+        while (d < -Math.PI) d += Math.PI * 2;
+        this.yaw += d * Math.min(1, dt * 2.4 * Math.min(1, (spd - 7) / 10));
+      }
+      const pull = Math.min(1, spd / 34) * 4.5;
+      this.camExtra += (pull - this.camExtra) * Math.min(1, dt * 2.5);
+      const fov = 58 + 17 * Math.min(1, Math.max(0, (spd - 12) / 24)) + 6 * this.fovKick;
+      if (Math.abs(fov - this.camera.fov) > 0.05) { this.camera.fov += (fov - this.camera.fov) * Math.min(1, dt * 6); this.camera.updateProjectionMatrix(); }
+    }
     const target = this.pos.clone().add(new THREE.Vector3(0, 1.35, 0));
+    if (this.speedrun) { target.x += this.vel.x * 0.12; target.z += this.vel.z * 0.12; }
     const offset = new THREE.Vector3(
       Math.sin(this.yaw) * Math.cos(this.pitch),
       Math.sin(this.pitch) + 0.25,
       Math.cos(this.yaw) * Math.cos(this.pitch)
-    ).multiplyScalar(this.dist);
+    ).multiplyScalar(this.dist + this.camExtra);
 
     let desired = target.clone().add(offset);
     // pull the camera in if a platform is in the way
@@ -989,6 +1146,7 @@ export class Game {
     this.particles.puff(this.pos.clone(), 10, 0xffffff, 1.2);
     this.pos.copy(this.respawnPos);
     this.vel.set(0, 0, 0);
+    this.flow = 0;
     this.grounded = false;
     this.canFlutter = true;
     this.flutterTimer = 0;

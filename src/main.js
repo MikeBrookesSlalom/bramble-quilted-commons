@@ -27,6 +27,20 @@ const ui = {
     setTimeout(() => { this.hintEl.style.opacity = '0'; }, 7000);
   },
 
+  // the speed-run clock, speedometer and the streaky "going fast" overlay
+  setRun({ show, time, speed, best, flow }) {
+    const hud = document.getElementById('runHud');
+    hud.classList.toggle('show', !!show);
+    const lines = document.getElementById('speedlines');
+    if (!show) { lines.style.opacity = 0; return; }
+    const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
+    document.getElementById('runTime').textContent = fmt(time || 0);
+    document.getElementById('runSpeed').textContent = `${Math.round((speed || 0) * 4)}`;
+    document.getElementById('runBest').textContent = best != null ? `best ${fmt(best)}` : 'no best yet';
+    document.getElementById('runFlow').style.width = `${Math.round((flow || 0) * 100)}%`;
+    lines.style.opacity = Math.max(0, Math.min(0.85, ((speed || 0) - 22) / 14)).toFixed(2);
+  },
+
   setHearts({ show, n }) {
     const el = document.getElementById('hearts');
     el.classList.toggle('show', !!show);
@@ -47,13 +61,18 @@ const ui = {
     document.getElementById('fireBtn').classList.toggle('show', on);
   },
 
-  win({ collected, total, earned, totalCurrency, levelName, hasNextLevel, nextLevelNumber, isFinal, boss, secret }) {
+  win({ collected, total, earned, totalCurrency, levelName, hasNextLevel, nextLevelNumber, isFinal, boss, secret, time, medal, newBest, best, medals }) {
     const name = findCharacter(getSelected()).name;
-    document.getElementById('winhead').textContent = boss ? `${boss} is all wound down!` : 'You found the Golden Thimble!';
-    document.getElementById('winnote').textContent = boss
+    const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
+    document.getElementById('winhead').textContent = time != null ? 'Chequered flag! 🏁' : boss ? `${boss} is all wound down!` : 'You found the Golden Thimble!';
+    document.getElementById('winnote').textContent = time != null
+      ? (newBest ? '🎉 A new personal best!' : `Your best is ${fmt(best)}`) + ` — 🥇 under ${fmt(medals.gold)} · 🥈 ${fmt(medals.silver)} · 🥉 ${fmt(medals.bronze)}`
+      : boss
       ? 'The toybox is yours — replay the fight any time, or go and explore.'
       : 'The world stays open — go and explore the rest.';
-    document.getElementById('winline').textContent = boss
+    document.getElementById('winline').textContent = time != null
+      ? `${name} blazed round ${levelName} in ${fmt(time)} ${{ gold: '🥇', silver: '🥈', bronze: '🥉' }[medal] || ''}`
+      : boss
       ? `${name} saved ${levelName}!`
       : `${name} sits at the very top of ${levelName}.`;
     document.getElementById('wincount').textContent =
@@ -63,8 +82,9 @@ const ui = {
     document.getElementById('winearned').textContent = `You earned ${earned} 🧵 spools — ${totalCurrency} saved up.`;
     const nextBtn = document.getElementById('winNextLevelBtn');
     nextBtn.style.display = hasNextLevel ? '' : 'none';
-    nextBtn.textContent = `${{ 2: '🌙', 3: '🍂', 4: '🧸' }[nextLevelNumber] || '⭐'} Level ${nextLevelNumber}`;
+    nextBtn.textContent = `${{ 2: '🌙', 3: '🍂', 4: '🧸', 5: '⚡' }[nextLevelNumber] || '⭐'} Level ${nextLevelNumber}`;
     document.getElementById('winResetBtn').style.display = isFinal ? '' : 'none';
+    document.getElementById('winRetryBtn').style.display = time != null ? '' : 'none';
     renderCurrencyBadge();
     if (secret) {
       document.getElementById('reveal').classList.add('show');
@@ -189,6 +209,7 @@ const LEVEL_ART = {
   2: { icon: '🌙', bg: 'linear-gradient(#b8c3f2,#7e8fd9)', note: 'Moonlit mending loft' },
   3: { icon: '🍂', bg: 'linear-gradient(#ffd9a0,#f0a060)', note: 'Windy autumn oak' },
   4: { icon: '🧸', bg: 'linear-gradient(#ffb3b3,#ff7a7a)', note: 'Toys, a bazooka & a boss!' },
+  5: { icon: '⚡', bg: 'linear-gradient(#ff9ad0,#7a3fb0)', note: 'Speed run! Sprint, boost, race the clock' },
 };
 const levelsEl = document.getElementById('levels');
 function renderLevels() {
@@ -238,6 +259,12 @@ document.getElementById('winNextLevelBtn').addEventListener('click', () => {
   const next = game.levelNumber + 1;
   game.loadLevel(next);
   ui.toast(`Level ${next} — ${LEVELS[next].name}`);
+});
+
+document.getElementById('winRetryBtn').addEventListener('click', () => {
+  document.getElementById('win').classList.remove('show');
+  game.loadLevel(game.levelNumber);
+  ui.toast('Go go go!');
 });
 
 document.getElementById('winResetBtn').addEventListener('click', () => {

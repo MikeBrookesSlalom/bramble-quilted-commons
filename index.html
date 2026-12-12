@@ -326,6 +326,18 @@
   .levelCard .lvName { font-weight: bold; font-size: 16px; }
   .levelCard .lvNote { font-size: 12px; opacity: .7; }
 
+  /* level 5: run clock and speed lines */
+  #runHud { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); display: none; padding: 8px 22px 10px; text-align: center; min-width: 190px; z-index: 5; }
+  #runHud.show { display: block; }
+  #runHud #runTime { font-size: 30px; font-weight: bold; letter-spacing: .04em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  #runHud .sub { font-size: 13px; opacity: .75; display: flex; justify-content: space-between; gap: 14px; }
+  #runHud .flowTrack { height: 7px; border-radius: 6px; background: rgba(0,0,0,.14); margin-top: 5px; overflow: hidden; }
+  #runHud #runFlow { height: 100%; width: 0; background: linear-gradient(90deg,#ffd43b,#ff4f9a); }
+  #speedlines { position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 2;
+    background: repeating-conic-gradient(from 3deg at 50% 52%, rgba(255,255,255,.55) 0 .5deg, transparent .5deg 7deg);
+    -webkit-mask-image: radial-gradient(circle at 50% 52%, transparent 42%, #000 92%);
+    mask-image: radial-gradient(circle at 50% 52%, transparent 42%, #000 92%); }
+
   /* controller focus ring for the menus */
   button.gpfocus { outline: 4px solid #ff6b9d; outline-offset: 3px; transform: scale(1.05); }
 </style>
@@ -343,6 +355,12 @@
     <div id="muteBtn" class="patch" title="Music on/off">🎵</div>
   </div>
 
+  <div id="speedlines"></div>
+  <div id="runHud" class="patch">
+    <div id="runTime">0:00.00</div>
+    <div class="sub"><span>⚡ <b id="runSpeed">0</b> km/h</span><span id="runBest"></span></div>
+    <div class="flowTrack"><div id="runFlow"></div></div>
+  </div>
   <div id="toast" class="patch"></div>
   <div id="hearts" class="patch"></div>
   <div id="bossBar"><div class="name"></div><div class="track"><div class="fill"></div></div></div>
@@ -370,6 +388,7 @@
       <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap; margin-top:16px;">
         <button id="keepgoing" class="again" style="pointer-events:auto; cursor:pointer; font-family:inherit; font-size:17px; color:#fff; background:linear-gradient(#8ec9a9,#6fb894); border:none; border-radius:999px; padding:11px 30px; box-shadow:0 5px 0 #55977a;">Keep exploring</button>
         <button id="winNextLevelBtn" class="again" style="display:none; pointer-events:auto; cursor:pointer; font-family:inherit; font-size:17px; color:#fff; background:linear-gradient(#8fa3e6, #5f74c9); border:none; border-radius:999px; padding:11px 30px; box-shadow:0 5px 0 #4a5aa0;">🌙 Level 2</button>
+        <button id="winRetryBtn" class="again" style="display:none; pointer-events:auto; cursor:pointer; font-family:inherit; font-size:17px; color:#fff; background:linear-gradient(#ff8fc0,#d6428a); border:none; border-radius:999px; padding:11px 30px; box-shadow:0 5px 0 #a82f69;">⚡ Run it again</button>
         <button id="winResetBtn" class="again" style="display:none; pointer-events:auto; cursor:pointer; font-family:inherit; font-size:17px; color:#fff; background:linear-gradient(#f0c069, #d9a03e); border:none; border-radius:999px; padding:11px 30px; box-shadow:0 5px 0 #b07f2a;">🔄 Start over</button>
         <button id="winShopBtn" class="again" style="pointer-events:auto; cursor:pointer; font-family:inherit; font-size:17px; color:#fff; background:linear-gradient(#f5a3b8, var(--thread)); border:none; border-radius:999px; padding:11px 30px; box-shadow:0 5px 0 #d0728c;">👗 Spend spools</button>
       </div>

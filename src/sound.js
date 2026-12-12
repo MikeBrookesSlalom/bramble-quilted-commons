@@ -48,6 +48,7 @@ export class Sound {
 
   jump() { this.note(440, 0.16, 'sine', 0.35, 0, 1.6); }
   flutter() { this.note(620, 0.2, 'triangle', 0.25, 0, 1.5); this.note(930, 0.16, 'sine', 0.12, 0.03, 1.4); }
+  boost() { this.note(260, 0.4, 'sawtooth', 0.16, 0, 3.4); this.note(520, 0.3, 'square', 0.07, 0.03, 2.4); this.noiseBurst(0.3, 0.16, 900); }
   boing() { this.note(220, 0.42, 'triangle', 0.4, 0, 3.2); }
   land(impact) { this.note(150, 0.12, 'sine', Math.min(0.3, impact * 0.02), 0, 0.7); }
   respawn() { this.note(520, 0.2, 'sine', 0.22, 0, 0.6); this.note(390, 0.24, 'sine', 0.18, 0.08, 0.7); }

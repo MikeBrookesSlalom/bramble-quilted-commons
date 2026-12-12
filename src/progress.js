@@ -46,3 +46,13 @@ export function getSelected() {
 export function setSelected(id) {
   localStorage.setItem(KEYS.selected, id);
 }
+
+// best run times for the speed levels, in seconds
+export function getBest(level) {
+  const v = parseFloat(localStorage.getItem(`stitchbear_best_${level}`));
+  return Number.isFinite(v) ? v : null;
+}
+
+export function setBest(level, seconds) {
+  localStorage.setItem(`stitchbear_best_${level}`, String(seconds));
+}

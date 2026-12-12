@@ -574,3 +574,92 @@ export function skyTexture() {
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
+
+/* ---------------- level 5: the Zipper Speedway ---------------- */
+
+// a blazing sunset: violet overhead, hot pink and orange at the horizon,
+// with a big striped sun sinking behind the track
+export function speedSkyTexture() {
+  const c = makeCanvas(512);
+  const ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, 512);
+  g.addColorStop(0.0, '#2b1b6e');
+  g.addColorStop(0.35, '#7a3fb0');
+  g.addColorStop(0.62, '#ff6fa3');
+  g.addColorStop(0.82, '#ffb067');
+  g.addColorStop(1.0, '#ffe2a8');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 512, 512);
+  // the sun, sliced by thin horizon bars
+  const sun = ctx.createRadialGradient(256, 330, 10, 256, 330, 120);
+  sun.addColorStop(0, '#fff6c0');
+  sun.addColorStop(0.55, '#ffd36b');
+  sun.addColorStop(1, 'rgba(255,170,90,0)');
+  ctx.fillStyle = sun;
+  ctx.beginPath(); ctx.arc(256, 330, 120, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,111,163,0.85)';
+  for (let i = 0; i < 6; i++) ctx.fillRect(120, 340 + i * 14, 272, 3 + i * 1.2);
+  // streaks of cloud and a few early stars
+  const rand = mulberry32(512);
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  for (let i = 0; i < 18; i++) {
+    const y = 250 + rand() * 230, w = 60 + rand() * 140;
+    ctx.fillRect(rand() * 512 - 20, y, w, 3 + rand() * 6);
+  }
+  ctx.fillStyle = 'rgba(255,255,255,0.8)';
+  for (let i = 0; i < 40; i++) ctx.fillRect(rand() * 512, rand() * 150, 2, 2);
+  const t = new THREE.CanvasTexture(c);
+  t.mapping = THREE.EquirectangularReflectionMapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// charcoal tarmac woven from ribbon: dashed lane stitches in the middle,
+// bright edge lines, vertical so a slab can rotate it to run either way
+export function roadCanvas() {
+  const c = makeCanvas(256);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#3b3550';
+  ctx.fillRect(0, 0, 256, 256);
+  const rand = mulberry32(77);
+  for (let i = 0; i < 900; i++) {
+    ctx.fillStyle = `rgba(255,255,255,${0.02 + rand() * 0.04})`;
+    ctx.fillRect(rand() * 256, rand() * 256, 2, 2 + rand() * 4);
+  }
+  ctx.fillStyle = '#ffd43b';
+  ctx.fillRect(0, 0, 10, 256);
+  ctx.fillRect(246, 0, 10, 256);
+  ctx.fillStyle = '#ffffff';
+  for (let i = 0; i < 4; i++) ctx.fillRect(122, i * 64 + 6, 12, 36);
+  return c;
+}
+
+// a glowing run of chevrons that points "up" the canvas
+export function boostCanvas() {
+  const c = makeCanvas(128);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#1b1240';
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.strokeStyle = '#ffe066';
+  ctx.lineWidth = 15;
+  ctx.lineJoin = 'miter';
+  for (let i = 0; i < 2; i++) {
+    const y = 56 + i * 52;
+    ctx.beginPath(); ctx.moveTo(20, y + 26); ctx.lineTo(64, y - 22); ctx.lineTo(108, y + 26); ctx.stroke();
+  }
+  ctx.strokeStyle = '#ff6fa3';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(3, 3, 122, 122);
+  return c;
+}
+
+// chequered flag fabric for the finish gate
+export function checkerCanvas() {
+  const c = makeCanvas(128);
+  const ctx = c.getContext('2d');
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+    ctx.fillStyle = (x + y) % 2 ? '#1b1b26' : '#ffffff';
+    ctx.fillRect(x * 16, y * 16, 16, 16);
+  }
+  return c;
+}
